@@ -1,0 +1,19 @@
+# Local builds and test output
+/QuickMenu.exe
+/QuickMenu.ico
+/TestResults/
+/bin/
+/obj/
+*.pdb
+*.zip
+*.user
+.vs/
+Thumbs.db
+Desktop.ini
+
+# Local settings and diagnostics
+/apps.txt
+/master.txt
+/opacity.txt
+/screenshots.txt
+/status.txt
