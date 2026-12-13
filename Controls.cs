@@ -1,0 +1,177 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using F=System.Windows.Forms;
+using PixelPoint=System.Drawing.Point;
+
+namespace QuickMenu {
+    internal partial class Palette {
+        bool pinned,dragging,askingQuit,onPreferences;
+        PixelPoint? parked;
+        Button pinButton;
+        int opacityPercent=100;
+        TextBlock opacityText;
+        Slider opacitySlider;
+        static string PrefFile {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuickMenu","opacity.txt");}}
+        string lastHealth;
+        string performanceState="waiting";
+        // One local snapshot for troubleshooting hidden tray launches. No history or input data.
+        void Health(Master.State master) {
+            if(testing || compact!=Compact.Full)return;
+            if(recent!=null) {
+                if(recent.Load[0]>=0)performanceState=String.Join("/",recent.Load.Select(x=>x>=0?"OK":"pending"))+(recent.GpuShares?" · GPU shares":" · total only")+(recent.Apps.Values.Any(x=>x.Bytes>0)?" · RAM shares":"");
+            }
+            string message="Quick Menu "+typeof(Palette).Assembly.GetName().Version+
+                Environment.NewLine+"Menu key "+(registered?"registered":"inactive")+
+                Environment.NewLine+"Master Alt-F4 "+master+
+                Environment.NewLine+"Mixer "+(mixerAvailable==true?(knownStreams>0?"ready, sessions available":"ready, no sessions"):mixerAvailable==false?"unavailable":"waiting")+
+                Environment.NewLine+"Performance "+performanceState+
+                Environment.NewLine+"Batteries "+(power==null?"waiting":power.Summary)+
+                Environment.NewLine+"Alt-F4 integrated "+(master==Master.State.On?"registered":master.ToString())+
+                Environment.NewLine+"Startup "+StartupState()+Environment.NewLine+"Legacy startup "+Master.LegacySchedule;
+            if(lastHealth==message)return;
+            try {
+                string dir=Path.GetDirectoryName(PrefFile);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir,"status.txt"),message);
+                lastHealth=message;
+            } catch {}
+        }
+        static string StartupState(){try{return Desktop.Startup?"enabled":"off";}catch{return "unknown";}}
+        static int ClampOpacity(int p) {return Math.Max(50,Math.Min(100,p));}
+        readonly DispatcherTimer live=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(3)};
+        readonly DispatcherTimer saveOpacity=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
+        string signature;
+
+        void InitializeControls() {
+            if(testing)return;
+            Health(Master.Read());
+            LoadStyle();
+            saveOpacity.Tick+=delegate{SaveOpacity();};
+            live.Tick+=delegate{
+                if(!IsVisible || !pinned || !home || askingQuit || busy || dragging || pending!=null || Mouse.Captured!=null || Mouse.LeftButton==MouseButtonState.Pressed)return;
+                try {
+                    if(compact!=Compact.Full){if(compact==Compact.Apps && displayedClients!=Desktop.Clients())Home();return;}
+                    var state=LiveSignature(Desktop.Clients(),Master.Read(),DefaultId(0),Monitors(),Desktop.AutoHide);
+                    if(state!=signature)Home();
+                } catch {}
+            };
+            PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
+                if(Keyboard.Modifiers==ModifierKeys.Control && !askingQuit) {
+                    ApplyOpacity(opacityPercent+(e.Delta>0?5:-5),true);e.Handled=true;
+                }
+            };
+        }
+        static string LiveSignature(int apps,Master.State master,string audio,System.Collections.Generic.List<MonitorInfo> screens,bool? bar) {
+            return apps+"|"+master+"|"+audio+"|"+bar+"|"+String.Join("|",screens.Select(s=>s.Id+s.Label+s.Primary+s.Detail));
+        }
+        void ApplyOpacity(int value,bool persist) {
+            opacityPercent=ClampOpacity(value);ApplySurface();
+            if(opacityText!=null)opacityText.Text=opacityPercent+"%";
+            if(opacitySlider!=null && (int)opacitySlider.Value!=opacityPercent)opacitySlider.Value=opacityPercent;
+            if(persist && !testing) {saveOpacity.Stop();saveOpacity.Start();}
+        }
+        void SaveOpacity() {
+            saveOpacity.Stop();
+            if(testing)return;
+            if(mainMenu!=null){
+                mainMenu.ApplyOpacity(opacityPercent,false);
+                mainMenu.SaveOpacity();return;
+            }
+            if(widget!=null && widget.IsVisible){
+                widget.ApplyOpacity(opacityPercent,false);
+                widget.ApplyButtonOpacity(buttonOpacity,false);
+            }
+            try {Directory.CreateDirectory(Path.GetDirectoryName(PrefFile));File.WriteAllLines(PrefFile,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});}
+            catch { if(onPreferences && opacityText!=null)opacityText.Text="Unsaved"; }
+        }
+        void RememberPoint() {
+            if(testing || !IsVisible)return;
+            var pt=PointToScreen(new System.Windows.Point(0,0));
+            parked=new PixelPoint((int)Math.Round(pt.X),(int)Math.Round(pt.Y));
+            monitor=F.Screen.FromHandle(handle);
+        }
+        void UpdatePin() {
+            if(pinButton==null)return;
+            var name=pinned?"Unpin menu (P)":"Pin menu (P)";
+            pinButton.Content=Glyph("pin",pinned?Mint:Dim,20);
+            pinButton.Background=pinned?Plate("#20453C"):Brushes.Transparent;
+            pinButton.ToolTip=name;
+            AutomationProperties.SetName(pinButton,name);
+            surface.BorderBrush=B(pinned?"#4C9B85":"#3A4550");
+        }
+        void ChangePin() {
+            if(busy || pending!=null)return;
+            if(compact!=Compact.Full){Dismiss();if(mainMenu!=null)mainMenu.Open();return;}
+            if(!pinned && widget!=null && widget.IsVisible)widget.Dismiss();
+            pinned=!pinned;
+            RememberPoint();UpdatePin();
+            if(pinned) {
+                StopTimeout();
+                if(askingQuit)RestartTimeout();
+                if(!testing && IsVisible && home)live.Start();
+            } else {live.Stop();RestartTimeout();}
+        }
+        void OnLostFocus() {
+            dragTarget=null;
+            if(!building && !dragging && !busy && pending==null && IsVisible) {
+                if(!pinned)Dismiss();
+                else if(askingQuit)CancelPrompt();
+            }
+        }
+        void AutomaticHide() {
+            if(pinned && askingQuit)CancelPrompt();
+            else if(!pinned)Dismiss();
+        }
+        Button MasterRow(Master.State state) {
+            bool on=state==Master.State.On;
+            var row=Columns(33,0,41);Place(row,0,Glyph("keyboard",on?Mint:Dim,21));
+            var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,1,0)};
+            copy.Children.Add(Label("Master Alt-F4",15,White,true));
+            string info=state==Master.State.Legacy?"Exit old utility":state==Master.State.Unavailable?"Shortcut busy":on?"Force close":"Normal close";
+            copy.Children.Add(Label(info,12,Dim));Place(row,1,copy);
+            var dot=new Border{Width=14,Height=14,Background=B(on?"#123830":"#D2D9E3"),CornerRadius=new CornerRadius(7),HorizontalAlignment=on?HorizontalAlignment.Right:HorizontalAlignment.Left};
+            Place(row,2,new Border{Width=35,Height=20,Padding=new Thickness(3),Background=B(on?Mint:"#475363"),CornerRadius=new CornerRadius(10),Child=dot});
+            var btn=ActionButton(row,"Master Alt-F4, "+info,()=>SwitchMaster(state));btn.Height=60;btn.Padding=new Thickness(8,0,9,0);
+            btn.ToolTip="When on, Alt + F4 can discard unsaved work.";return btn;
+        }
+        void SwitchMaster(Master.State state) {
+            if(testing)return;
+            Master.Set(state!=Master.State.On);
+            Done(state==Master.State.On?"Master Alt-F4 off":"Master Alt-F4 on");
+        }
+        static string ToolPath(string app) {return Path.Combine(Desktop.Local,"Programs",app,app+".exe");}
+        void LaunchLocal(string name) {
+            if(testing || (name!="PushFPS" && name!="HuntsmanLocal"))return;
+            var target=ToolPath(name);
+            if(!File.Exists(target))throw new Exception("That app is no longer installed here.");
+            if(!pinned)Dismiss();
+            if(name=="PushFPS") {
+                bool found=false;
+                foreach(var p in Process.GetProcessesByName(name))using(p) {
+                    try {
+                        if(!String.Equals(p.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase))continue;
+                        found=true;
+                        if(p.MainWindowHandle!=IntPtr.Zero) {
+                            Desktop.BringForward(p.MainWindowHandle);return;
+                        }
+                    }catch{}
+                }
+                if(found)throw new Exception("PushFPS is running. Check its tray icon.");
+            }
+            using(Process.Start(new ProcessStartInfo(target){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(target)})){}
+        }
+        void SystemPage(string uri) {
+            if(testing)return;
+            if(!pinned)Dismiss();
+            using(Process.Start(new ProcessStartInfo(uri){UseShellExecute=true})){}
+        }
+    }
+}
