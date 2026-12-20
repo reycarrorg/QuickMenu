@@ -8,6 +8,17 @@ Press the **Menu** key to switch speakers, adjust individual apps, change the ma
 
 *Iris theme with sample readings. Hardware controls depend on the devices and companion apps installed on your PC.*
 
+
+## Goal
+
+Put frequently used Windows audio, display and desktop controls in a portable menu available from the Menu key.
+
+## Use cases
+
+- Switch playback devices or adjust an individual application's volume in the mixer.
+- Change the main display or capture an area, window or screen.
+- Launch frequently used apps and keep CPU, RAM or GPU meters visible in a compact panel.
+
 ## Get started
 
 1. Extract the ZIP to a permanent folder on a 64-bit Windows PC with .NET Framework 4.8. If upgrading, exit Quick Menu from Preferences first.
