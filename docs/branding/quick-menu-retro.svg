@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160">
+<title>Quick Menu keyboard key</title>
+<path d="m31 130 50-34h141l-42 34zm10 13 13-9h121l-12 9z" fill="#de466f"/>
+<path d="m39 117 48-33h124l-41 33z" fill="#179d8d"/>
+<path d="M69 30h94q14 0 19 14l14 63q3 16-13 19H55q-16-1-14-18l13-64q3-14 15-14Z" fill="#20222e" stroke="#20222e" stroke-width="5"/>
+<path d="M71 22h89q11 0 15 14l11 51q2 16-12 17H61q-13-1-11-15l11-53q3-14 10-14Z" fill="#ffe9c2" stroke="#20222e" stroke-width="7" stroke-linejoin="round"/>
+<path d="M93 49h45M88 62h55m-60 13h65" stroke="#20222e" stroke-width="7" stroke-linecap="square"/>
+<path d="M190 21h19m-9-9v18" stroke="#ec7b37" stroke-width="5" stroke-linecap="round"/>
+</svg>

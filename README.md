@@ -1,5 +1,7 @@
 # Quick Menu 2.2 for Windows
 
+<img src="docs/branding/quick-menu-retro.svg" width="170" alt="Quick Menu keyboard-key logo">
+
 Press the **Menu** key to switch speakers, adjust individual apps, change the main display, or capture a window. Pin just the apps or performance meters when you want to keep an eye on them.
 
 [Download Quick Menu 2.2 for Windows x64](https://github.com/reycarrorg/QuickMenu/releases/download/v2.2.0/QuickMenu-v2.2.0-win-x64.zip) · [Release notes and checksum](https://github.com/reycarrorg/QuickMenu/releases/tag/v2.2.0) · [Build from source](#build-and-tests)
