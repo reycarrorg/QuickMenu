@@ -11,6 +11,14 @@ Press the **Menu** key to switch speakers, adjust individual apps, change the ma
 *Iris theme with sample readings. Hardware controls depend on the devices and companion apps installed on your PC.*
 
 
+## Development checkpoint — 2026-12-25
+
+The download above remains the documented v2.2.0 package; no new release has been published by this documentation update. [Issue #1 — preserve preferences across interrupted writes](https://github.com/reycarrorg/QuickMenu/issues/1) records a reproducible partial-settings failure and an isolated atomic-save candidate. Synthetic checks covered first save, overwrite, malformed settings, clamping and preservation of the previous complete values after an injected failure.
+
+The candidate is not a merged change or a fresh installer. Live persistent settings, full OS interactions and release verification remain pending.
+
+[Issues](https://github.com/reycarrorg/QuickMenu/issues) · [Pull requests](https://github.com/reycarrorg/QuickMenu/pulls)
+
 ## Goal
 
 Put frequently used Windows audio, display and desktop controls in a portable menu available from the Menu key.
