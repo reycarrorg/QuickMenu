@@ -12,6 +12,28 @@ using F=System.Windows.Forms;
 using PixelPoint=System.Drawing.Point;
 
 namespace QuickMenu {
+    internal static class PreferencesFile {
+        internal static void WriteAtomic(string path,string[] values) {
+            WriteAtomic(path,writer=>{foreach(string value in values)writer.WriteLine(value);});
+        }
+        // Publish only a complete file, keeping the previous settings on any write failure.
+        internal static void WriteAtomic(string path,Action<StreamWriter> write) {
+            string dir=Path.GetDirectoryName(path);
+            Directory.CreateDirectory(dir);
+            string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
+            bool created=false;
+            try {
+                using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    created=true;
+                    using(var writer=new StreamWriter(stream)) {write(writer);writer.Flush();stream.Flush(true);}
+                }
+                if(File.Exists(path))File.Replace(temporary,path,null);
+                else File.Move(temporary,path);
+            } finally {
+                if(created)try {File.Delete(temporary);}catch {}
+            }
+        }
+    }
     internal partial class Palette {
         bool pinned,dragging,askingQuit,onPreferences;
         PixelPoint? parked;
@@ -89,7 +111,7 @@ namespace QuickMenu {
                 widget.ApplyOpacity(opacityPercent,false);
                 widget.ApplyButtonOpacity(buttonOpacity,false);
             }
-            try {Directory.CreateDirectory(Path.GetDirectoryName(PrefFile));File.WriteAllLines(PrefFile,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});}
+            try {PreferencesFile.WriteAtomic(PrefFile,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});}
             catch { if(onPreferences && opacityText!=null)opacityText.Text="Unsaved"; }
         }
         void RememberPoint() {
