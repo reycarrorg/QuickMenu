@@ -20,9 +20,14 @@ namespace QuickMenu {
         // The widget and main palette share one destination, including first save.
         static readonly object publishLock=new object();
         internal static void WriteAtomic(string path,Action<StreamWriter> write) {
-            lock(publishLock) { Publish(path,write); }
+            lock(publishLock) { Publish(path,write,false); }
         }
-        static void Publish(string path,Action<StreamWriter> write) {
+        internal static void WriteNew(string path,string[] values) {
+            lock(publishLock) {
+                Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},true);
+            }
+        }
+        static void Publish(string path,Action<StreamWriter> write,bool createOnly) {
             string dir=Path.GetDirectoryName(path);
             Directory.CreateDirectory(dir);
             string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
@@ -32,7 +37,9 @@ namespace QuickMenu {
                     created=true;
                     using(var writer=new StreamWriter(stream)) {write(writer);writer.Flush();stream.Flush(true);}
                 }
-                if(File.Exists(path))File.Replace(temporary,path,null);
+                // If preferences appeared since a missing-file read, Move
+                // must fail instead of overwriting the newly restored file.
+                if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
                 else File.Move(temporary,path);
             } finally {
                 if(created)try {File.Delete(temporary);}catch {}
@@ -80,8 +87,16 @@ namespace QuickMenu {
         void InitializeControls() {
             if(testing)return;
             Health(Master.Read());
-            LoadStyle();
-            saveOpacity.Tick+=delegate{SaveOpacity();};
+            // Only the main palette owns persistence. Pinning must not
+            // reload stale values over an unsaved appearance change.
+            if(mainMenu==null) {
+                LoadStyle();
+                saveOpacity.Tick+=delegate{SaveOpacity();};
+            } else {
+                // Palette calls ApplySurface immediately after initialization.
+                opacityPercent=mainMenu.opacityPercent;
+                buttonOpacity=mainMenu.buttonOpacity;
+            }
             live.Tick+=delegate{
                 if(!IsVisible || !pinned || !home || askingQuit || busy || dragging || pending!=null || Mouse.Captured!=null || Mouse.LeftButton==MouseButtonState.Pressed)return;
                 try {
@@ -92,7 +107,9 @@ namespace QuickMenu {
             };
             PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
                 if(Keyboard.Modifiers==ModifierKeys.Control && !askingQuit) {
-                    ApplyOpacity(opacityPercent+(e.Delta>0?5:-5),true);e.Handled=true;
+                    var owner=mainMenu??this;
+                    if(owner.appearanceReadBlocked)return;
+                    owner.ApplyOpacity(owner.opacityPercent+(e.Delta>0?5:-5),true);e.Handled=true;
                 }
             };
         }
@@ -100,18 +117,25 @@ namespace QuickMenu {
             return apps+"|"+master+"|"+audio+"|"+bar+"|"+String.Join("|",screens.Select(s=>s.Id+s.Label+s.Primary+s.Detail));
         }
         void ApplyOpacity(int value,bool persist) {
+            if(persist && !testing && mainMenu!=null) {
+                mainMenu.ApplyOpacity(value,true);
+                return;
+            }
+            if(persist && appearanceReadBlocked)return;
             opacityPercent=ClampOpacity(value);ApplySurface();
             if(opacityText!=null)opacityText.Text=opacityPercent+"%";
             if(opacitySlider!=null && (int)opacitySlider.Value!=opacityPercent)opacitySlider.Value=opacityPercent;
-            if(persist && !testing) {saveOpacity.Stop();saveOpacity.Start();}
+            if(persist && !testing) {
+                if(widget!=null && widget.IsVisible)
+                    widget.ApplyOpacity(opacityPercent,false);
+                saveOpacity.Stop();saveOpacity.Start();
+            }
         }
         void SaveOpacity() {
             saveOpacity.Stop();
             if(testing)return;
-            if(mainMenu!=null){
-                mainMenu.ApplyOpacity(opacityPercent,false);
-                mainMenu.SaveOpacity();return;
-            }
+            if(mainMenu!=null){mainMenu.SaveOpacity();return;}
+            if(appearanceReadBlocked)return;
             if(widget!=null && widget.IsVisible){
                 widget.ApplyOpacity(opacityPercent,false);
                 widget.ApplyButtonOpacity(buttonOpacity,false);
@@ -123,13 +147,20 @@ namespace QuickMenu {
         Button retryAppearance;
         void AddAppearanceRetry(Action retry) {
             retryAppearance=Command("Appearance not saved. Retry",retry,true);
-            retryAppearance.ToolTip="Try saving your current colors and opacity again.";
+            retryAppearance.ToolTip=appearanceMissing?
+                "If a settings file appeared after launch, restart to load it. Unsaved changes will be lost.":
+                "Try saving your current colors and opacity again.";
             retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             Single(retryAppearance);
         }
         void SaveAppearanceTo(string path) {
+            if(appearanceReadBlocked)return;
             try {
-                PreferencesFile.WriteAtomic(path,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});
+                var values=new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()};
+                if(appearanceMissing) {
+                    PreferencesFile.WriteNew(path,values);
+                    appearanceMissing=false;
+                } else PreferencesFile.WriteAtomic(path,values);
                 appearanceUnsaved=false;
             } catch(IOException) { appearanceUnsaved=true; }
               catch(UnauthorizedAccessException) { appearanceUnsaved=true; }

@@ -83,27 +83,72 @@ namespace QuickMenu {
             layer.Freeze();return layer;
         }
         void ApplyButtonOpacity(int value,bool persist) {
+            if(persist && !testing && mainMenu!=null) {
+                mainMenu.ApplyButtonOpacity(value,true);
+                return;
+            }
+            if(persist && appearanceReadBlocked)return;
             buttonOpacity=Math.Max(15,Math.Min(100,value));
             if(buttonPercent!=null)buttonPercent.Text=buttonOpacity+"%";
             if(buttonSlider!=null && (int)buttonSlider.Value!=buttonOpacity)buttonSlider.Value=buttonOpacity;
             foreach(var update in plateUpdates)update();
-            if(persist && !testing){saveOpacity.Stop();saveOpacity.Start();}
+            if(persist && !testing) {
+                if(widget!=null && widget.IsVisible)
+                    widget.ApplyButtonOpacity(buttonOpacity,false);
+                saveOpacity.Stop();saveOpacity.Start();
+            }
         }
-        void LoadStyle() {
+        // A missing file is normal on first launch. Never write defaults over
+        // settings we could not read. Accept older one- and two-line layouts.
+        bool appearanceReadBlocked,appearanceMissing;
+        void LoadStyle() { LoadStyleFrom(PrefFile); }
+        void LoadStyleFrom(string path) {
+            appearanceReadBlocked=true;
+            appearanceMissing=false;
+            string[] lines;
             try {
-                string[] lines=File.ReadAllLines(PrefFile);
-                int v;
-                if(lines.Length>0 && int.TryParse(lines[0],out v))ApplyOpacity(v,false);
-                if(lines.Length>1 && int.TryParse(lines[1],out v))ApplyButtonOpacity(v,false);
-                if(lines.Length>2 && int.TryParse(lines[2],out v) && v>=0 && v<Themes.GetLength(0))styleIndex=v;
-            }catch{}
-            ApplySurface();
+                lines=File.ReadAllLines(path);
+            } catch(FileNotFoundException) { appearanceMissing=true;appearanceReadBlocked=false;return; }
+              catch(DirectoryNotFoundException) { appearanceMissing=true;appearanceReadBlocked=false;return; }
+              catch(IOException) { return; }
+              catch(UnauthorizedAccessException) { return; }
+              catch(System.Security.SecurityException) { return; }
+              catch(ArgumentException) { return; }
+              catch(NotSupportedException) { return; }
+
+            int panel,buttons=buttonOpacity,theme=styleIndex;
+            if(lines.Length<1 || lines.Length>3 ||
+                !int.TryParse(lines[0],out panel) || panel<50 || panel>100 ||
+                (lines.Length>1 && (!int.TryParse(lines[1],out buttons) || buttons<15 || buttons>100)) ||
+                (lines.Length>2 && (!int.TryParse(lines[2],out theme) || theme<0 || theme>=Themes.GetLength(0))))
+                return;
+
+            styleIndex=theme;
+            ApplyOpacity(panel,false);
+            ApplyButtonOpacity(buttons,false);
+            appearanceReadBlocked=false;
+        }
+        void RetryAppearanceRead() {
+            LoadStyle();
+            Settings();
+            if(!appearanceReadBlocked && widget!=null && widget.IsVisible){
+                widget.ApplyOpacity(opacityPercent,false);
+                widget.ApplyButtonOpacity(buttonOpacity,false);
+                RefreshWidget();
+            }
         }
         void SelectStyle(int which) {
+            if(appearanceReadBlocked)return;
             styleIndex=which;ApplySurface();
             Settings();if(!testing){SaveOpacity();RefreshWidget();}
         }
         void Appearance() {
+            if(appearanceReadBlocked) {
+                Group("APPEARANCE");
+                Paragraph("Saved appearance is unreadable or invalid. Changes are paused to protect your settings.",Rose);
+                Single(Command("Retry loading appearance",RetryAppearanceRead,true));
+                return;
+            }
             Group("COLOR STYLE");
             var variants=Columns(0,0,0,0,0);
             for(int i=0;i<Themes.GetLength(0);i++) {
@@ -127,6 +172,8 @@ namespace QuickMenu {
                 if(button){buttonSlider=slider;buttonPercent=txt;}else {opacitySlider=slider;opacityText=txt;}
                 slider.ValueChanged+=delegate {
                     int v=(int)Math.Round(slider.Value);
+                    // Programmatic mirroring raises ValueChanged synchronously.
+                    if(v==(button?buttonOpacity:opacityPercent))return;
                     if(button)ApplyButtonOpacity(v,true);else ApplyOpacity(v,true);
                 };
                 Place(g,1,slider);Place(g,2,txt);

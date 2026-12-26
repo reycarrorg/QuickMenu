@@ -48,7 +48,7 @@ internal static class PreferencesAtomicTests {
             Check(complete.Length==3 && complete.Distinct().Count()==1,"concurrent saves publish a single complete snapshot");
             Check(Directory.GetFiles(root).Length==1,"concurrent saves leave no temporary files");
             var app=new Palette(true);
-            try { app.TestAppearanceRetry(path); }
+            try { app.TestAppearanceRetry(path);app.TestSavedAppearance(path); }
             finally { app.Quit(); }
             Console.WriteLine("Passed "+count+" checks");return 0;
         } catch(Exception e) {Console.Error.WriteLine(e);return 1;}
@@ -58,6 +58,40 @@ internal static class PreferencesAtomicTests {
 
 namespace QuickMenu {
     internal partial class Palette {
+        internal void TestSavedAppearance(string path) {
+            if(!testing)throw new InvalidOperationException();
+            Action<bool,string> check=PreferencesAtomicTests.Check;
+            File.WriteAllLines(path,new[]{"90","45","1"});
+            LoadStyleFrom(path);
+            check(!appearanceReadBlocked && opacityPercent==90 && buttonOpacity==45 && styleIndex==1,"saved appearance reloads");
+            foreach(string invalid in new[]{"","49","90\n14","90\n55\n9999","75\n60\n1\n88","95\nbad"}) {
+                File.WriteAllText(path,invalid);
+                LoadStyleFrom(path);
+                ApplyOpacity(100,true);ApplyButtonOpacity(100,true);
+                SaveAppearanceTo(path);
+                check(appearanceReadBlocked && opacityPercent==90 && buttonOpacity==45 &&
+                      File.ReadAllText(path)==invalid,"invalid file protected without partial load");
+            }
+            File.WriteAllText(path,"65");
+            using(var locked=new FileStream(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {
+                LoadStyleFrom(path);
+                check(appearanceReadBlocked,"locked file pauses edits");
+            }
+            LoadStyleFrom(path);
+            check(!appearanceReadBlocked && opacityPercent==65,"retry accepts legacy single value");
+            File.WriteAllLines(path,new[]{"80","50"});
+            LoadStyleFrom(path);
+            check(!appearanceReadBlocked && opacityPercent==80 && buttonOpacity==50,"legacy pair loads");
+            File.Delete(path);
+            LoadStyleFrom(path);
+            check(appearanceMissing && !appearanceReadBlocked,"first launch can save");
+            File.WriteAllText(path,"85");
+            SaveAppearanceTo(path);
+            check(appearanceUnsaved && File.ReadAllText(path)=="85","restored file wins first-save race");
+            File.Delete(path);
+            SaveAppearanceTo(path);
+            check(!appearanceUnsaved && !appearanceMissing && File.ReadAllLines(path).Length==3,"first save retries successfully");
+        }
         internal void TestAppearanceRetry(string path) {
             if(!testing)throw new InvalidOperationException();
             Action<bool,string> check=PreferencesAtomicTests.Check;

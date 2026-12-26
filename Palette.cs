@@ -148,7 +148,8 @@ namespace QuickMenu {
         }
         void Start(bool first=false,bool timed=true) {
             ClearPrompt();ClearDashboard();
-            live.Stop();pinButton=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;retryAppearance=null;
+            live.Stop();pinButton=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;
+            buttonPercent=null;buttonSlider=null;retryAppearance=null;
             StopTimeout();timedPage=timed;
             version++;home=first;body.Children.Clear();
             if(error!=null) {
@@ -179,6 +180,12 @@ namespace QuickMenu {
             try {
                 if(!pinned && !IsVisible)parked=null;
                 anchor=F.Cursor.Position;monitor=F.Screen.FromPoint(parked??anchor);
+                if(mainMenu!=null) {
+                    // A hidden widget can miss mirrored edits and reloads.
+                    opacityPercent=mainMenu.opacityPercent;
+                    buttonOpacity=mainMenu.buttonOpacity;
+                    ApplySurface();
+                }
                 if(prefs && compact==Compact.Full) Settings(); else Home();
                 if(!IsVisible) Show();
                 Desktop.SetForegroundWindow(handle);Activate();Focus();
