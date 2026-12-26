@@ -17,7 +17,12 @@ namespace QuickMenu {
             WriteAtomic(path,writer=>{foreach(string value in values)writer.WriteLine(value);});
         }
         // Publish only a complete file, keeping the previous settings on any write failure.
+        // The widget and main palette share one destination, including first save.
+        static readonly object publishLock=new object();
         internal static void WriteAtomic(string path,Action<StreamWriter> write) {
+            lock(publishLock) { Publish(path,write); }
+        }
+        static void Publish(string path,Action<StreamWriter> write) {
             string dir=Path.GetDirectoryName(path);
             Directory.CreateDirectory(dir);
             string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
@@ -111,8 +116,33 @@ namespace QuickMenu {
                 widget.ApplyOpacity(opacityPercent,false);
                 widget.ApplyButtonOpacity(buttonOpacity,false);
             }
-            try {PreferencesFile.WriteAtomic(PrefFile,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});}
-            catch { if(onPreferences && opacityText!=null)opacityText.Text="Unsaved"; }
+            SaveAppearanceTo(PrefFile);
+        }
+
+        bool appearanceUnsaved;
+        Button retryAppearance;
+        void AddAppearanceRetry(Action retry) {
+            retryAppearance=Command("Appearance not saved. Retry",retry,true);
+            retryAppearance.ToolTip="Try saving your current colors and opacity again.";
+            retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
+            Single(retryAppearance);
+        }
+        void SaveAppearanceTo(string path) {
+            try {
+                PreferencesFile.WriteAtomic(path,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});
+                appearanceUnsaved=false;
+            } catch(IOException) { appearanceUnsaved=true; }
+              catch(UnauthorizedAccessException) { appearanceUnsaved=true; }
+              catch(System.Security.SecurityException) { appearanceUnsaved=true; }
+            // A blocked save may finish after leaving Preferences. Keep the
+            // failure visible on the next visit until a full retry succeeds.
+            if(!onPreferences || retryAppearance==null)return;
+            var next=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
+            if(retryAppearance.Visibility==next)return;
+            if(!appearanceUnsaved && retryAppearance.IsKeyboardFocusWithin && opacitySlider!=null)
+                opacitySlider.Focus();
+            retryAppearance.Visibility=next;
+            if(IsVisible)Finish();
         }
         void RememberPoint() {
             if(testing || !IsVisible)return;

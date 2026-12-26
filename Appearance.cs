@@ -133,6 +133,7 @@ namespace QuickMenu {
                 var reset=Command("Reset",()=>{if(button)ApplyButtonOpacity(100,true);else ApplyOpacity(100,true);});
                 reset.Height=31;Place(g,3,reset);body.Children.Add(g);
             }
+            AddAppearanceRetry(SaveOpacity);
         }
         static readonly ControlTemplate sliderTemplate=(ControlTemplate)XamlReader.Parse(
             @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Slider'>
