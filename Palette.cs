@@ -148,7 +148,7 @@ namespace QuickMenu {
         }
         void Start(bool first=false,bool timed=true) {
             ClearPrompt();ClearDashboard();
-            live.Stop();pinButton=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;
+            live.Stop();pinButton=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;retryAppearance=null;
             StopTimeout();timedPage=timed;
             version++;home=first;body.Children.Clear();
             if(error!=null) {

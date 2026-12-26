@@ -12,6 +12,33 @@ using F=System.Windows.Forms;
 using PixelPoint=System.Drawing.Point;
 
 namespace QuickMenu {
+    internal static class PreferencesFile {
+        internal static void WriteAtomic(string path,string[] values) {
+            WriteAtomic(path,writer=>{foreach(string value in values)writer.WriteLine(value);});
+        }
+        // Publish only a complete file, keeping the previous settings on any write failure.
+        // The widget and main palette share one destination, including first save.
+        static readonly object publishLock=new object();
+        internal static void WriteAtomic(string path,Action<StreamWriter> write) {
+            lock(publishLock) { Publish(path,write); }
+        }
+        static void Publish(string path,Action<StreamWriter> write) {
+            string dir=Path.GetDirectoryName(path);
+            Directory.CreateDirectory(dir);
+            string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
+            bool created=false;
+            try {
+                using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    created=true;
+                    using(var writer=new StreamWriter(stream)) {write(writer);writer.Flush();stream.Flush(true);}
+                }
+                if(File.Exists(path))File.Replace(temporary,path,null);
+                else File.Move(temporary,path);
+            } finally {
+                if(created)try {File.Delete(temporary);}catch {}
+            }
+        }
+    }
     internal partial class Palette {
         bool pinned,dragging,askingQuit,onPreferences;
         PixelPoint? parked;
@@ -89,8 +116,33 @@ namespace QuickMenu {
                 widget.ApplyOpacity(opacityPercent,false);
                 widget.ApplyButtonOpacity(buttonOpacity,false);
             }
-            try {Directory.CreateDirectory(Path.GetDirectoryName(PrefFile));File.WriteAllLines(PrefFile,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});}
-            catch { if(onPreferences && opacityText!=null)opacityText.Text="Unsaved"; }
+            SaveAppearanceTo(PrefFile);
+        }
+
+        bool appearanceUnsaved;
+        Button retryAppearance;
+        void AddAppearanceRetry(Action retry) {
+            retryAppearance=Command("Appearance not saved. Retry",retry,true);
+            retryAppearance.ToolTip="Try saving your current colors and opacity again.";
+            retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
+            Single(retryAppearance);
+        }
+        void SaveAppearanceTo(string path) {
+            try {
+                PreferencesFile.WriteAtomic(path,new[]{opacityPercent.ToString(),buttonOpacity.ToString(),styleIndex.ToString()});
+                appearanceUnsaved=false;
+            } catch(IOException) { appearanceUnsaved=true; }
+              catch(UnauthorizedAccessException) { appearanceUnsaved=true; }
+              catch(System.Security.SecurityException) { appearanceUnsaved=true; }
+            // A blocked save may finish after leaving Preferences. Keep the
+            // failure visible on the next visit until a full retry succeeds.
+            if(!onPreferences || retryAppearance==null)return;
+            var next=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
+            if(retryAppearance.Visibility==next)return;
+            if(!appearanceUnsaved && retryAppearance.IsKeyboardFocusWithin && opacitySlider!=null)
+                opacitySlider.Focus();
+            retryAppearance.Visibility=next;
+            if(IsVisible)Finish();
         }
         void RememberPoint() {
             if(testing || !IsVisible)return;
