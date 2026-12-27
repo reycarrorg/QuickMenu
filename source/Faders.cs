@@ -23,16 +23,17 @@ namespace QuickMenu {
         void BindAudio(string id,bool sessions) {
             mixDevice=id;
             if(ExampleMode) {bank=ExampleAudio();mixerAvailable=true;return;}
-            if(id==null){mixerAvailable=false;knownStreams=0;hasProbed=false;return;}
-            bool inspect=sessions||!hasProbed;
-            try {bank=new Audio.Bank(id,inspect);}
+            if(id==null){mixerAvailable=false;knownStreams=0;return;}
+            // The plain Sound card only consumes the master endpoint. Let
+            // the explicit mixer request own session discovery and recovery.
+            try {bank=new Audio.Bank(id,sessions);}
             catch {
-                mixerAvailable=false;knownStreams=0;hasProbed=false;
-                if(inspect)try {bank=new Audio.Bank(id,false);}catch{}
+                mixerAvailable=false;knownStreams=0;
+                if(sessions)try {bank=new Audio.Bank(id,false);}catch{}
                 return;
             }
-            if(inspect) {
-                hasProbed=true;mixerAvailable=true;knownStreams=Math.Max(0,bank.Rows.Count-1);
+            if(sessions) {
+                mixerAvailable=true;knownStreams=Math.Max(0,bank.Rows.Count-1);
                 if(!testing)Health(Master.Read());
             }
         }
@@ -49,9 +50,9 @@ namespace QuickMenu {
             Audio.Bank next=null;
             try {
                 bool miniMix=home && inlineMixer;
-                bool inspect=showMixer || miniMix || bank==null;
+                bool inspect=showMixer || miniMix;
                 // Reuse the endpoint on plain Sound only. A failed read retries a fresh binding below.
-                if(!inspect && pendingSlider==null && !openPicker.HasValue && bank.DeviceId==id && bank.RefreshMaster()){
+                if(!inspect && bank!=null && pendingSlider==null && !openPicker.HasValue && bank.DeviceId==id && bank.RefreshMaster()){
                     var row=bank.Rows["@"];
                     Fader master;
                     if(faders.TryGetValue("@",out master) && (!master.Slider.IsEnabled || !master.Mute.IsEnabled ||
@@ -66,7 +67,7 @@ namespace QuickMenu {
                     next.Dispose();next=null;MixerPage(id,mixerPage);return;
                 }
                 if(inspect){
-                    hasProbed=true;mixerAvailable=true;knownStreams=Math.Max(0,next.Rows.Count-1);
+                    mixerAvailable=true;knownStreams=Math.Max(0,next.Rows.Count-1);
                 }
                 if(bank!=null)bank.Dispose();
                 bank=next;next=null;UpdateFaders();
@@ -78,7 +79,7 @@ namespace QuickMenu {
                 }
                 else if(!showMixer && bank!=null) {
                     bank.Dispose();bank=null;
-                    mixerAvailable=false;hasProbed=false;knownStreams=0;
+                    mixerAvailable=false;knownStreams=0;
                     foreach(var f in faders.Values){
                         f.Mute.IsEnabled=f.Slider.IsEnabled=false;
                         f.Percent.Text="—";

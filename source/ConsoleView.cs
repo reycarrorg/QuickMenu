@@ -71,7 +71,6 @@ namespace QuickMenu {
         CancellationTokenSource meterSource;
         Audio.Bank bank;
         string mixDevice;
-        bool hasProbed;
         bool? mixerAvailable;
         int knownStreams;
         readonly DispatcherTimer volumeTick=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(1200)};

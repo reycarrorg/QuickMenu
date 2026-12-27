@@ -104,16 +104,10 @@ namespace QuickMenu {
                 } catch {Dispose();throw;}
                 finally {Release(dev);Release(devices);}
             }
-            sealed class ResolvedApp {
-                internal string Identifier,Name,Executable;
-            }
             void LoadSessions(Device dev) {
                 var manager=Bind<Manager>(dev);
                 Sessions sessions;manager.GetSessionEnumerator(out sessions);owned.Add(sessions);
                 int count;sessions.GetCount(out count);
-                // Multiple streams can describe the same app. Reuse only successful
-                // lookups with matching PID and session ID during this enumeration.
-                var apps=count>1?new Dictionary<uint,ResolvedApp>():null;
                 for(int i=0;i<count;i++)try {
                     object o;sessions.GetSession(i,out o);owned.Add(o);
                     var ctl=(Session)o;int state;ctl.GetState(out state);
@@ -125,17 +119,11 @@ namespace QuickMenu {
                     else {
                         string identifier;ctl.GetSessionIdentifier(out identifier);
                         name="";key="";
-                        ResolvedApp app;
-                        if(apps!=null && apps.TryGetValue(pid,out app) && app.Identifier==identifier) {
-                            name=app.Name;key=executable=app.Executable;
-                        } else if(pid!=0)try {
+                        if(pid!=0)try {
                             using(var p=Process.GetProcessById((int)pid)) {
                                 name=Metrics.AppName(p.ProcessName);
                                 try{key=executable=p.MainModule.FileName;}catch{key="pid:"+pid;}
                             }
-                            if(apps!=null && !String.IsNullOrWhiteSpace(identifier) &&
-                                !String.IsNullOrWhiteSpace(name) && !String.IsNullOrWhiteSpace(executable))
-                                apps[pid]=new ResolvedApp{Identifier=identifier,Name=name,Executable=executable};
                         }catch{}
                         if(String.IsNullOrWhiteSpace(name)) {
                             // The audio engine can outlive a process. Only the executable basename is shown.

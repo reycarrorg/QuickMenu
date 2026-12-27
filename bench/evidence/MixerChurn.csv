@@ -1,0 +1,16 @@
+case,streams,original_process_reads,candidate_process_reads,same_rows
+stable,3,3,1,True
+restart_next_enumeration,3,3,1,True
+returned_after_restart,2,2,1,True
+first_denied_then_allowed,2,2,2,True
+first_missing_then_running,2,2,2,True
+first_module_denied_then_allowed,2,2,2,True
+first_volume_read_failure,2,2,1,True
+all_denied,2,2,2,True
+restart_different_identifiers,2,2,2,True
+exit_mid_pass,2,2,1,False
+permission_loss_mid_pass,2,2,1,False
+module_loss_mid_pass,2,2,1,False
+pid_reuse_mid_pass,2,2,1,False
+late_exit,64,64,1,False
+first_volume_failure_then_exit,2,2,1,False
