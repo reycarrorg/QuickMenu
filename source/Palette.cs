@@ -424,7 +424,9 @@ namespace QuickMenu {
             return true;
         }
         internal void Home(string message="") {BuildHome(message,null);}
+        bool homeNotice;
         void BuildHome(string message,int? knownClients) {
+            homeNotice=error!=null;
             if(compact!=Compact.Full){MiniHome(message,knownClients);return;}
             if(!HasSection(Category.QuickActions))moreOpen=false;
             if(!moreOpen)managingActions=false;
@@ -442,6 +444,7 @@ namespace QuickMenu {
             }
             ArrangeGroups();
             if(message=="" && !registered && !testing) message="Menu key inactive. Check preferences.";
+            homeNotice|=message!="";
             Footer(message);Finish();
             if(!testing)SaveLayout();
             if(offset>0)viewport.ScrollToVerticalOffset(offset);
