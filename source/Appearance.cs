@@ -51,8 +51,20 @@ namespace QuickMenu {
         static double LinearByte(byte b){
             double x=b/255.0;return x<=.04045?x/12.92:Math.Pow((x+.055)/1.055,2.4);
         }
+        // Shared by the timer and every accent brush. A single entry covers both
+        // live theme changes and preview overrides without holding WPF visuals.
+        static Color cachedSystemColor;
+        static bool cachedLight;
+        static string cachedTone;
         static string Accent(int index){
             if(index!=SystemStyle || systemAccent.A==0)return Themes[index,Light?1:2];
+            if(cachedTone==null || cachedLight!=Light || cachedSystemColor!=systemAccent){
+                cachedTone=ComputeSystemTone(index);
+                cachedSystemColor=systemAccent;cachedLight=Light;
+            }
+            return cachedTone;
+        }
+        static string ComputeSystemTone(int index){
             // Follow the Windows hue with the original softer, theme-specific tone.
             string raw=RGB(systemAccent);
             for(int i=0;i<=10;i++){

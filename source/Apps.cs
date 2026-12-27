@@ -158,7 +158,7 @@ namespace QuickMenu {
             var origin=returnTile;
             StopTimeout();ClearPrompt();RestartTimeout();
             if(!testing && IsActive && origin!=null && origin.IsVisible)origin.Focus();
-            if(!testing && (pinned || HasSection(Category.Shortcuts)))live.Start();
+            if(!testing && NeedsLiveRefresh)live.Start();
         }
         void ClearPrompt() {
             if(!askingQuit)return;

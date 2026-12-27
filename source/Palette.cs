@@ -11,6 +11,16 @@ using System.Windows.Threading;
 using F=System.Windows.Forms;
 
 namespace QuickMenu {
+    // The monitor work area, cursor and saved top-left are all in screen pixels.
+    internal static class PaletteBounds {
+        internal const int Inset=10;
+        internal static Point Clamp(System.Drawing.Rectangle area,Point wanted,double width,double height) {
+            return new Point(
+                Math.Max(area.Left+Inset,Math.Min(area.Right-Inset-Math.Ceiling(width),Math.Round(wanted.X))),
+                Math.Max(area.Top+Inset,Math.Min(area.Bottom-Inset-Math.Ceiling(height),Math.Round(wanted.Y))));
+        }
+    }
+
     internal partial class Palette : Window {
         readonly StackPanel body=new StackPanel();
         readonly ScrollViewer viewport=new ScrollViewer {
@@ -83,10 +93,16 @@ namespace QuickMenu {
             }
             handle=new WindowInteropHelper(this).EnsureHandle();
             source=HwndSource.FromHwnd(handle);
+            if(!testing) {
+                SizeChanged+=delegate {QueueBoundsCheck();};
+                IsVisibleChanged+=delegate {if(IsVisible)QueueBoundsCheck();};
+            }
             if(!testing && compact==Compact.Full) {
                 source.AddHook(WndProc);
                 if(!AppData.Isolated || AppData.TestMenuKey)Bind(true);
                 Master.Initialize(HandleMaster);
+                if(!AppData.Isolated && Master.Read()!=Master.State.Legacy)
+                    Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(CheckLegacyStartup));
             }
             InitializeControls();UpdateChrome();ApplySurface();
             volumeTick.Tick+=delegate{TickAudio();};
@@ -229,6 +245,22 @@ namespace QuickMenu {
                 Paragraph(msg,Rose);
             }
         }
+        // SizeToContent can grow again after Finish, e.g. during picker expansion.
+        // Coalesce layout changes and leave the user's preferred anchor untouched.
+        bool boundsQueued;
+        void QueueBoundsCheck() {
+            if(boundsQueued || !IsVisible || closing || dragging || monitor==null || Dispatcher.HasShutdownStarted)return;
+            boundsQueued=true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
+                boundsQueued=false;
+                if(!IsVisible || closing || dragging || monitor==null || source.CompositionTarget==null)return;
+                var scale=source.CompositionTarget.TransformToDevice;
+                var origin=PointToScreen(new Point());
+                var fit=PaletteBounds.Clamp(monitor.WorkingArea,origin,ActualWidth*scale.M11,ActualHeight*scale.M22);
+                if(Math.Round(origin.X)!=fit.X)Left=fit.X/scale.M11;
+                if(Math.Round(origin.Y)!=fit.Y)Top=fit.Y/scale.M22;
+            }));
+        }
         void Finish() {
             RestartTimeout();
             DashboardReady();
@@ -236,18 +268,19 @@ namespace QuickMenu {
             body.InvalidateMeasure();
             surface.InvalidateMeasure();
             if(monitor==null || testing) return;
-            if(home && (pinned || HasSection(Category.Shortcuts)))live.Start();
+            if(home && NeedsLiveRefresh)live.Start();
             var a=monitor.WorkingArea;
             var scale=source.CompositionTarget.TransformToDevice;
-            Width=Math.Min(PreferredWidth,Math.Max(1,Math.Floor((a.Width-20)/scale.M11)));
-            viewport.MaxHeight=Math.Max(1,Math.Floor((a.Height-20)/scale.M22)-VerticalInsets);
+            Width=Math.Min(PreferredWidth,Math.Max(1,Math.Floor((a.Width-2*PaletteBounds.Inset)/scale.M11)));
+            MaxHeight=Math.Max(1,Math.Floor((a.Height-2*PaletteBounds.Inset)/scale.M22));
+            viewport.MaxHeight=Math.Max(1,MaxHeight-VerticalInsets);
             viewport.InvalidateMeasure();
             surface.Measure(new Size(Width,double.PositiveInfinity));
             double w=Width*scale.M11,h=surface.DesiredSize.Height*scale.M22;
-            double x=Math.Max(a.Left+10,Math.Min(a.Right-w-10,parked.HasValue?parked.Value.X:anchor.X-w/2));
-            double y=Math.Max(a.Top+10,Math.Min(a.Bottom-h-10,parked.HasValue?parked.Value.Y:anchor.Y-65*scale.M22));
-            Left=Math.Round(x/scale.M11);
-            Top=Math.Round(y/scale.M22);
+            var wanted=parked.HasValue?new Point(parked.Value.X,parked.Value.Y):new Point(anchor.X-w/2,anchor.Y-65*scale.M22);
+            var fit=PaletteBounds.Clamp(a,wanted,w,h);
+            Left=fit.X/scale.M11;
+            Top=fit.Y/scale.M22;
         }
         internal void Open(bool prefs=false) {
             if(pending!=null || busy){Activate();return;}
@@ -390,8 +423,9 @@ namespace QuickMenu {
             if(previous!=category)PreviewOrderChanged();
             return true;
         }
-        internal void Home(string message="") {
-            if(compact!=Compact.Full){MiniHome(message);return;}
+        internal void Home(string message="") {BuildHome(message,null);}
+        void BuildHome(string message,int? knownClients) {
+            if(compact!=Compact.Full){MiniHome(message,knownClients);return;}
             if(!HasSection(Category.QuickActions))moreOpen=false;
             if(!moreOpen)managingActions=false;
             double offset=home && (sections.Count>1 || addedPanels.Count>0 || moreOpen)?viewport.VerticalOffset:0;
@@ -401,8 +435,7 @@ namespace QuickMenu {
             bool drewControls=false;
             foreach(Category section in sections) {
                 if(section==Category.Shortcuts){
-                    ShortcutSection(testing?exampleClients:Desktop.Clients());
-                    PaintSample();
+                    ShortcutSection(testing?exampleClients:(knownClients??Desktop.Clients()));
                 }
                 else if(section==Category.Performance)PerformanceSection();
                 else if(!drewControls){DeviceControls(ref message);drewControls=true;}
@@ -414,7 +447,7 @@ namespace QuickMenu {
             if(offset>0)viewport.ScrollToVerticalOffset(offset);
         }
         void DeviceControls(ref string message) {
-            var current=ExampleMode?"example-headset":DefaultId(0);
+            var current=!PanelVisible(PanelKind.Sound)?null:ExampleMode?"example-headset":DefaultId(0);
             bool? hide=null;try {hide=ExampleMode?false:Desktop.AutoHide;} catch{}
             var master=ExampleMode?Master.State.Off:Master.Read();Health(master);
             DrawActionPanels(current,master,hide,ref message);

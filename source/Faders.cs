@@ -38,7 +38,7 @@ namespace QuickMenu {
         }
         void TickAudio() {
             if(testing||!IsVisible||busy||dragging||askingQuit||(!home && !showMixer)||Mouse.Captured!=null||Mouse.LeftButton==MouseButtonState.Pressed)return;
-            if(home && compact!=Compact.Full)return;
+            if((home && compact!=Compact.Full) || pendingSlider!=null || syncing)return;
             if(home){RefreshPower();if(!HasControls || PickingSection || !PanelVisible(PanelKind.Sound))return;}
             if(showMixer && !MixerOutputs().Select(x=>x.Id).SequenceEqual(mixerDevices)){
                 MixerPage(mixDevice,mixerPage);return;
@@ -50,6 +50,14 @@ namespace QuickMenu {
             try {
                 bool miniMix=home && inlineMixer;
                 bool inspect=showMixer || miniMix || bank==null;
+                // Reuse the endpoint on plain Sound only. A failed read retries a fresh binding below.
+                if(!inspect && pendingSlider==null && !openPicker.HasValue && bank.DeviceId==id && bank.RefreshMaster()){
+                    var row=bank.Rows["@"];
+                    Fader master;
+                    if(faders.TryGetValue("@",out master) && (!master.Slider.IsEnabled || !master.Mute.IsEnabled ||
+                        master.Slider.Value!=row.Percent || master.Mute.Tag==null || (bool)master.Mute.Tag!=row.Muted))UpdateFaders();
+                    return;
+                }
                 next=new Audio.Bank(id,inspect);
                 if(miniMix && (bank==null || !next.Keys.SequenceEqual(bank.Keys))){
                     next.Dispose();next=null;Home();return;

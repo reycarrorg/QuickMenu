@@ -123,9 +123,9 @@ namespace QuickMenu {
         void RefreshWidget() {
             if(widget==null || !widget.IsVisible || widget.busy)return;
             widget.ApplyOpacity(opacityPercent,false);widget.ApplyButtonOpacity(buttonOpacity,false);
-            widget.ApplySurface();widget.StopMeters();widget.Home();
+            widget.ApplySurface();widget.Home();
         }
-        void MiniHome(string notice) {
+        void MiniHome(string notice,int? knownClients=null) {
             Start(true);
             pinned=true;surface.BorderBrush=B("#4C9B85");
             var bar=Columns(32,0,-1,35);bar.Height=33;bar.Margin=new Thickness(0,-4,0,8);
@@ -152,9 +152,9 @@ namespace QuickMenu {
             Place(bar,3,Small("back","Back",ChangePin));body.Children.Add(bar);
             if(compact==Compact.Metrics)ResourceStrip();
             if(compact!=Compact.Metrics || !(mainMenu??this).metricAppsHidden)
-                DrawApps(ExampleMode?exampleClients:Desktop.Clients());
+                DrawApps(ExampleMode?exampleClients:(knownClients??Desktop.Clients()));
             if(!String.IsNullOrWhiteSpace(notice))body.Children.Add(Label(notice,12,Mint));
-            PaintSample();Finish();
+            Finish();
         }
         void SelectMetric(int index) {
             selectedMetric=index;

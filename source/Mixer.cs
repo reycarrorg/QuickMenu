@@ -70,6 +70,16 @@ namespace QuickMenu {
         }
         internal sealed class Bank:IDisposable {
             internal readonly string DeviceId;
+            readonly bool masterOnly;
+            internal bool RefreshMaster() {
+                // Let the normal rebinding path release any session objects, even on a silent output.
+                Level row;
+                if(!masterOnly || !Rows.TryGetValue("@",out row))return false;
+                try {row.ReadEndpoint();return true;}
+                catch(COMException){return false;}
+                catch(InvalidComObjectException){return false;}
+                catch(UnauthorizedAccessException){return false;}
+            }
             internal readonly Dictionary<string,Level> Rows=new Dictionary<string,Level>(StringComparer.OrdinalIgnoreCase);
             readonly List<object> owned=new List<object>();
             internal string[] Keys {get {return Rows.Keys.OrderBy(k=>k=="@"?"":Rows[k].Name,StringComparer.OrdinalIgnoreCase).ThenBy(k=>k).ToArray();}}
@@ -83,6 +93,7 @@ namespace QuickMenu {
                 owned.Add(service);return (T)service;
             }
             internal Bank(string id,bool includeSessions) {
+                masterOnly=!includeSessions;
                 DeviceId=id;Devices devices=null;Device dev=null;
                 try {
                     devices=(Devices)new DeviceEnumerator();

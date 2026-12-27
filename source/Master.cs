@@ -105,7 +105,8 @@ internal static class Master {
         bool on=SavedEnabled();
         if(OldHelper()){state=State.Legacy;return;}
         if(on)Bind(true);
-        LegacySchedule=CheckOldTask();
+        // Only a diagnostic. The palette queues the Task Scheduler check once
+        // the initial dispatcher work has completed.
     }
     static bool Bind(bool value) {
         if(value==bound){state=value?State.On:State.Off;return true;}

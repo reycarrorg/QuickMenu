@@ -72,9 +72,8 @@ namespace QuickMenu {
         }
         internal static double Share(double used,double total) {return total<=0?0:Math.Min(100,Math.Max(0,100*used/total));}
         static void Accumulate(Usage row,int i,double value) {row.Share[i]=Math.Max(0,row.Share[i])+value;}
-        internal Sample Read() {
+        internal Sample Read(bool includeApps=true) {
             var sample=new Sample();
-            var procNames=new Dictionary<int,string>();
             long idle,kernel,user,elapsed=0,busy=0;
             if(GetSystemTimes(out idle,out kernel,out user)) {
                 long total=kernel+user;
@@ -89,6 +88,13 @@ namespace QuickMenu {
                 sample.RamTotal=ram.total;sample.RamUsed=ram.total-ram.available;
                 sample.Load[1]=Share(sample.RamUsed,ram.total);
             }
+            if(!includeApps){
+                // Invalidate deltas if per-app sampling resumes on this same meter.
+                previous.Clear();
+                graphics.Fill(sample,null);
+                return sample;
+            }
+            var procNames=new Dictionary<int,string>();
             var stamps=new Dictionary<int,Stamp>();
             foreach(var p in Process.GetProcesses())using(p) {
                 IntPtr h=IntPtr.Zero;
@@ -157,21 +163,46 @@ namespace QuickMenu {
             internal double Sum;
             internal Dictionary<int,double> ByPid=new Dictionary<int,double>();
         }
-        internal static void Add(Dictionary<string,Engine> engines,string key,double value) {
+        // PDH normally supplies unsigned decimal PIDs. Preserve TryParse semantics for
+        // unusual input while avoiding a substring on each ordinary counter.
+        static bool ReadPid(string key,int end,out int pid) {
+            pid=0;
+            for(int i=4;i<end;i++){
+                int digit=key[i]-'0';
+                if((uint)digit>9 || pid>214748363)return int.TryParse(key.Substring(4,end-4),out pid);
+                pid=pid*10+digit;
+            }
+            return true;
+        }
+        internal static void Add(Dictionary<string,Engine> engines,string key,double value,bool includeApps=true) {
             if(String.IsNullOrEmpty(key)||!key.StartsWith("pid_",StringComparison.OrdinalIgnoreCase)||value<0||double.IsNaN(value)||double.IsInfinity(value))return;
             int end=key.IndexOf('_',4),kind=key.IndexOf("_engtype_",StringComparison.OrdinalIgnoreCase);
-            int pid;if(end<5 || kind<end || !int.TryParse(key.Substring(4,end-4),out pid))return;
-            string name=key.Substring(end,kind-end);
-            Engine engine;
-            if(!engines.TryGetValue(name,out engine))engines[name]=engine=new Engine{Name=key.Substring(kind+9).Split('#')[0]};
+            int pid;if(end<5 || kind<end || !ReadPid(key,end,out pid))return;
+            Engine engine=null;
+            // A typical adapter has just a few engines repeated across hundreds of
+            // processes. Compare slices directly, bounding the linear search.
+            if(engines.Count<=16)foreach(var pair in engines){
+                if(pair.Key.Length==kind-end && string.CompareOrdinal(key,end,pair.Key,0,kind-end)==0){
+                    engine=pair.Value;break;
+                }
+            }
+            if(engine==null){
+                string name=key.Substring(end,kind-end);
+                if(!engines.TryGetValue(name,out engine))engines[name]=engine=new Engine{Name=key.Substring(kind+9).Split('#')[0]};
+            }
+            if(value==0)return;
             engine.Sum+=value;
+            if(!includeApps)return;
             double old;engine.ByPid.TryGetValue(pid,out old);engine.ByPid[pid]=old+value;
         }
         internal static bool Assign(Sample sample,Dictionary<int,string> apps,IEnumerable<Engine> engines) {
-            var peak=engines.OrderByDescending(e=>e.Sum).FirstOrDefault();
+            Engine peak=null;
+            foreach(Engine e in engines)if(peak==null || e.Sum>peak.Sum)peak=e;
             if(peak==null)return false;
             sample.Load[2]=Math.Min(100,peak.Sum);
-            sample.GpuShares=true;sample.Engine=peak.Name;
+            sample.Engine=peak.Name;
+            if(apps==null)return true;
+            sample.GpuShares=true;
             foreach(var a in sample.Apps.Values)a.Share[2]=0;
             foreach(var part in peak.ByPid) {
                 string name;if(!apps.TryGetValue(part.Key,out name))continue;
@@ -200,7 +231,7 @@ namespace QuickMenu {
                 if(PdhGetFormattedCounterArray(counter,0x8200,ref size,out count,buf)!=0 || count>size/24)return false;
                 for(int i=0;i<count;i++) {
                     var c=(Count)Marshal.PtrToStructure(IntPtr.Add(buf,i*24),typeof(Count));
-                    if(c.status==0 || c.status==1)Add(engines,Marshal.PtrToStringUni(c.key),c.value);
+                    if(c.status==0 || c.status==1)Add(engines,Marshal.PtrToStringUni(c.key),c.value,apps!=null);
                 }
             } finally {Marshal.FreeHGlobal(buf);}
             return Assign(sample,apps,engines.Values);

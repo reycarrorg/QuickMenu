@@ -78,6 +78,15 @@ namespace QuickMenu {
                 lastHealth=message;
             } catch {}
         }
+        async void CheckLegacyStartup(){
+            if(closing || Dispatcher.HasShutdownStarted)return;
+            string result;
+            try {result=await System.Threading.Tasks.Task.Run(new Func<string>(Master.CheckOldTask));}
+            catch {result="unavailable";}
+            if(closing || Dispatcher.HasShutdownStarted)return;
+            Master.LegacySchedule=result;
+            Health(Master.Read());
+        }
         static string StartupState(){try{return Desktop.Startup?"enabled":"off";}catch{return "unknown";}}
         static int ClampOpacity(int p) {return Math.Max(50,Math.Min(100,p));}
         readonly DispatcherTimer live=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(1.5)};
@@ -109,6 +118,12 @@ namespace QuickMenu {
             return true;
         }
         bool refreshing;
+        bool NeedsLiveRefresh {
+            get {
+                if(compact==Compact.Metrics)return !(mainMenu??this).metricAppsHidden;
+                return compact==Compact.Apps || HasSection(Category.Shortcuts) || (pinned && HasControls);
+            }
+        }
         bool CanRefresh(){
             return !closing && IsVisible && home && (pinned || HasSection(Category.Shortcuts)) && shortcutMenu==null && !choosingApp && !managingActions && !PickingSection && !askingQuit && !busy && !dragging &&
                 pending==null && Mouse.Captured==null && Mouse.LeftButton!=MouseButtonState.Pressed;
@@ -129,7 +144,7 @@ namespace QuickMenu {
                 if(displayedClients!=clients){
                     long elapsed=ElapsedIdleMs;
                     bool moving=motionQuiet.IsRunning;
-                    Home();
+                    BuildHome("",clients);
                     if(!pinned && inactivity.IsRunning){
                         elapsedOffset=elapsed;
                         if(moving)PauseForMotion();else {ShowTime();ArmTimeout(Math.Max(1,limitMs-ElapsedIdleMs));}
@@ -234,7 +249,7 @@ namespace QuickMenu {
             if(pinned) {
                 StopTimeout();
                 if(askingQuit)RestartTimeout();
-                if(!testing && IsVisible && home)live.Start();
+                if(!testing && IsVisible && home && NeedsLiveRefresh)live.Start();
             } else {if(!home || !HasSection(Category.Shortcuts))live.Stop();RestartTimeout();}
         }
         void OnLostFocus() {

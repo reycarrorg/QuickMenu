@@ -74,6 +74,9 @@ $references = @('System.Windows.Forms','System.Xaml','System.Drawing','System.Co
 $references += @('WindowsBase','PresentationCore','PresentationFramework','UIAutomationTypes') | ForEach-Object {"/reference:$framework\WPF\$_.dll"}
 & $compiler /nologo /platform:x64 /target:winexe /optimize+ /codepage:65001 /utf8output /win32manifest:app.manifest /win32icon:QuickMenu.ico /out:QuickMenu.exe @references NativeBackdrop.cs Audio.cs Mixer.cs Metrics.cs FrameMonitor.cs Interaction.cs Capture.cs Catalog.cs Shares.cs Toolbox.cs Apps.cs Power.cs ConsoleView.cs Faders.cs Appearance.cs Displays.cs Layout.cs Desktop.cs Master.cs Controls.cs Style.cs Palette.cs ActionPanels.cs MoreActions.cs ActionOrder.cs ActionManager.cs ActionStore.cs AppPriority.cs PinApp.cs Microphone.cs PickerBridge.cs HomeGroups.cs ActionDrag.cs SectionMoves.cs LayoutStore.cs ViewLayouts.cs PanelMotion.cs Pickers.cs TrayStyle.cs Program.cs
 if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+$actual=[Reflection.AssemblyName]::GetAssemblyName((Join-Path $PSScriptRoot 'QuickMenu.exe')).Version.ToString()
+$manifest=[xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'app.manifest'))
+if ($actual -ne $manifest.assembly.assemblyIdentity.version) { throw 'Manifest and assembly versions differ.' }
 if ($WithFrameRate) { & (Join-Path $PSScriptRoot "BuildFrameRate.ps1") }
 if ($Test) {
     $out=Join-Path $PSScriptRoot 'TestResults'

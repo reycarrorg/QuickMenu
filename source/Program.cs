@@ -14,7 +14,7 @@ using F=System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Quick Menu")]
 [assembly: System.Reflection.AssemblyDescription("Local keyboard menu for Windows")]
-[assembly: System.Reflection.AssemblyVersion("2.4.2.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.3.0")]
 namespace QuickMenu {
     // Test hosts opt in before creating any windows. Normal launches keep the original profile.
     internal static class AppData {

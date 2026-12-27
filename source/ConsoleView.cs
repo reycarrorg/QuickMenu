@@ -40,6 +40,7 @@ namespace QuickMenu {
             return (count/1048576d).ToString("0")+" MB";
         }
         class Gauge {
+            internal double Drawn=double.NaN;
             internal TextBlock Number;
             internal Path Sweep;
             internal Border Active;
@@ -55,7 +56,17 @@ namespace QuickMenu {
         }
         Gauge[] gauges;
         readonly Dictionary<string,Fader> faders=new Dictionary<string,Fader>(StringComparer.OrdinalIgnoreCase);
-        Sample recent;
+        Sample recent,priorGauges;
+        void PrepareGaugeWarmup(){
+            // Counters need two reads for deltas. On a mode switch, keep only
+            // the last machine totals on the gauges for the first interval.
+            // Never use these values as the denominator for a new app list.
+            if(gauges==null || meterSource==null)priorGauges=null;
+            else if(priorGauges==null && recent!=null)
+                priorGauges=new Sample{Load=(double[])recent.Load.Clone(),RamUsed=recent.RamUsed,
+                    RamTotal=recent.RamTotal,Engine=recent.Engine};
+            recent=null;
+        }
         bool showMixer,syncing;
         CancellationTokenSource meterSource;
         Audio.Bank bank;
@@ -71,45 +82,78 @@ namespace QuickMenu {
             volumeTick.Stop();faders.Clear();mixDevice=null;
             if(bank!=null){bank.Dispose();bank=null;}
         }
+        bool perApp;
+        string[] meterPaths;
+        void StopSampling() {
+            // The UI owns the reference. Late posts cannot target a replacement.
+            var old=meterSource;
+            meterSource=null;
+            if(old!=null)old.Cancel();
+        }
         void StopMeters() {
             WatchFrames(false);
-            if(meterSource!=null){meterSource.Cancel();meterSource=null;}
-            volumeTick.Stop();recent=null;
+            StopSampling();
+            volumeTick.Stop();recent=priorGauges=null;
         }
         void DashboardReady() {
-            if(testing)return;
+            // Paint once, after the gauge strip and all shortcut labels exist.
+            if(testing){if(gauges!=null || shareTitle!=null)PaintSample();return;}
             WatchFrames(home && fpsTile!=null);
             if(!home && !showMixer){StopMeters();return;}
             if(home && compact==Compact.Full || showMixer)volumeTick.Start();
             if(home && compact==Compact.Full)RefreshPower();
-            if(!home || (compact==Compact.Full && !HasSection(Category.Shortcuts) && !HasSection(Category.Performance))) {
-                if(meterSource!=null){meterSource.Cancel();meterSource=null;}return;
+            if(!home || (shareTitle==null && gauges==null)) {
+                StopSampling();recent=priorGauges=null;return;
             }
+            bool needApps=shareTitle!=null;
+            var watched=needApps?Catalog.Snapshot():new string[0];
+            if(meterSource!=null && perApp==needApps && meterPaths.SequenceEqual(watched)){
+                PaintSample();return;
+            }
+            PrepareGaugeWarmup();
+            StopSampling();
+            perApp=needApps;meterPaths=watched;
             PaintSample();
-            if(meterSource!=null)return;
-            var watched=Catalog.Snapshot();
             var owner=meterSource=new CancellationTokenSource();
+            RunSampler(owner,watched,needApps);
+        }
+        async void RunSampler(CancellationTokenSource owner,string[] watched,bool includeApps) {
+            // Await each dispatcher pass, bounding pending samples even if input or
+            // a modal dialog keeps the UI busy. Delay without parking a worker.
             var token=owner.Token;
-            // Native counters are isolated from input and painting. No polling while hidden.
-            Task.Run(delegate {
-                try {
-                    using(var meter=new Metrics(watched)) {
-                        for(int n=0;!token.IsCancellationRequested;n++) {
+            try {
+                await Task.Run(async delegate {
+                    using(var meter=new Metrics(watched)){
+                        for(int n=0;!token.IsCancellationRequested;n++){
                             Sample frame;
-                            try{frame=meter.Read();}catch{frame=new Sample();}
+                            try {frame=meter.Read(includeApps);} catch {frame=new Sample();}
                             if(token.IsCancellationRequested || Dispatcher.HasShutdownStarted)return;
-                            Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate {
+                            await Dispatcher.InvokeAsync(delegate {
                                 if(token.IsCancellationRequested || meterSource!=owner || !IsVisible)return;
                                 bool statusChanged=recent==null || recent.GpuShares!=frame.GpuShares ||
                                     Enumerable.Range(0,3).Any(i=>(recent.Load[i]<0)!=(frame.Load[i]<0));
+                                if(n>0)priorGauges=null;
                                 recent=frame;PaintSample();
                                 if(statusChanged)Health(Master.Read());
-                            }));
-                            if(token.WaitHandle.WaitOne(n==0?460:1300))break;
+                            },DispatcherPriority.Background,token).Task.ConfigureAwait(false);
+                            await Task.Delay(n==0?460:1300,token).ConfigureAwait(false);
                         }
                     }
-                } finally {owner.Dispose();}
-            });
+                });
+            } catch(OperationCanceledException) {}
+            finally {
+                // A first Open can run before Application.Run installs a context.
+                // Always detach and dispose on the same dispatcher that cancels.
+                if(Dispatcher.CheckAccess())ReleaseSampler(owner);
+                else if(!Dispatcher.HasShutdownStarted)QueueSamplerCleanup(owner);
+            }
+        }
+        void ReleaseSampler(CancellationTokenSource owner){
+            if(meterSource==owner)meterSource=null;
+            owner.Dispose();
+        }
+        void QueueSamplerCleanup(CancellationTokenSource owner){
+            Dispatcher.BeginInvoke(new Action(()=>ReleaseSampler(owner)));
         }
         static Geometry Ring(double percent) {
             if(percent<=0)return Geometry.Empty;
@@ -146,7 +190,7 @@ namespace QuickMenu {
                 gauges[i]=new Gauge{Number=value,Sweep=sweep,Tile=tile,Active=active};Place(strip,2*i,tile);
             }
             if(withFps)AddFrameCard(strip);
-            body.Children.Add(strip);PaintSample();
+            body.Children.Add(strip);
         }
         void AddFrameCard(Grid strip){
             var fpsRow=Columns(40,57);fpsRow.HorizontalAlignment=HorizontalAlignment.Center;
@@ -175,8 +219,12 @@ namespace QuickMenu {
             var data=recent??new Sample();
             PaintShares(data);
             if(gauges==null)return;
+            data=priorGauges??data;
             for(int i=0;i<3;i++){
-                var g=gauges[i];g.Number.Text=Pct(data.Load[i]);g.Sweep.Data=Ring(data.Load[i]);
+                var g=gauges[i];
+                if(!g.Drawn.Equals(data.Load[i])){
+                    g.Number.Text=Pct(data.Load[i]);g.Sweep.Data=Ring(data.Load[i]);g.Drawn=data.Load[i];
+                }
                 g.Active.Visibility=i==selectedMetric?Visibility.Visible:Visibility.Hidden;
                 g.Tile.ToolTip=i==1 && data.RamTotal>0?Bytes(data.RamUsed)+" in use of "+Bytes(data.RamTotal):
                     i==2 && data.Engine!=""?data.Engine=="NVIDIA"?"NVIDIA GPU usage":"Busiest GPU engine · "+data.Engine:"Total "+ResourceNames[i]+" use";

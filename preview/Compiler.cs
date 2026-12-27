@@ -26,7 +26,7 @@ public static class LiveCompiler {
         } else if(name=="Palette.cs") {
             Once(ref code,name,"void RestartTimeout(int ms=IdleMs) {","void RestartTimeout(int ms=IdleMs) { if(testing)return;");
             Once(ref code,name,"internal bool Bind(bool on) {","internal bool Bind(bool on) { if(testing)return false;");
-            Once(ref code,name,"var current=ExampleMode?\"example-headset\":DefaultId(0);",
+            Once(ref code,name,"var current=!PanelVisible(PanelKind.Sound)?null:ExampleMode?\"example-headset\":DefaultId(0);",
                  "var current=data[7]==0?\"example-headset\":\"example-speakers\";");
             Once(ref code,name,"hide=ExampleMode?false:Desktop.AutoHide;","hide=data[9]==1;");
             Once(ref code,name,"var master=ExampleMode?Master.State.Off:Master.Read();",
