@@ -34,11 +34,17 @@ internal static class TileBench {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         Console.WriteLine("scenario,iterations,p50_us,p95_us,allocated_B_op");
         try {
-            foreach(string scenario in new[]{"main","drawer","four_max","cross_grid"}){
+#if FALLBACK
+            const int count=112;
+            var scenarios=new[]{"cross_grid"};
+#else
+            const int count=48;
+            var scenarios=new[]{"main","drawer","four_max","cross_grid"};
+#endif
+            foreach(string scenario in scenarios){
                 var p=new Palette(true);
                 try {
                     p.TileSetup(scenario);Drain();
-                    const int count=48;
                     var times=new double[count];long bytes=0;
                     for(int i=-6;i<count;i++){
                         long before=AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;

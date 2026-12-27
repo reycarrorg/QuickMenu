@@ -71,7 +71,7 @@ namespace QuickMenu {
             for(int i=0;i<order.Count;i++)if(SameActionRow(item,order[i]))order[i]=visible[next++];
             if(!MoveWithinActionGrid(orderTiles[item],orderTiles[target],to-from))RefreshActionView();
             Button moved;
-            if(InputManager.Current.MostRecentInputDevice is KeyboardDevice && orderTiles.TryGetValue(item,out moved))moved.Focus();
+            if(InputManager.Current.MostRecentInputDevice is KeyboardDevice && orderTiles.TryGetValue(item,out moved)){moved.Focus();moved.BringIntoView();}
             return true;
         }
         static void PositionActionTile(Button tile,int index,int columns,bool above){

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Root)
+param([Parameter(Mandatory)][string]$Root,[switch]$Fallback)
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path (Join-Path $Root 'source')).Path
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -8,6 +8,7 @@ foreach ($ref in 'WindowsBase','PresentationCore','PresentationFramework','UIAut
 $files=@(Get-ChildItem -LiteralPath $src -Filter '*.cs' -File|Where-Object Name -ne 'TileBench.cs'|Select-Object -ExpandProperty FullName)
 $bin=Join-Path ([IO.Path]::GetTempPath()) ('quickmenu-tiles-'+[guid]::NewGuid().ToString('N')+'.exe')
 try {
+    if($Fallback){$options+="/define:FALLBACK"}
     & "$fx\csc.exe" @options /main:TileBench "/out:$bin" @files "$PSScriptRoot\TileBench.cs"
     if($LASTEXITCODE){throw 'TileBench failed to compile'}
     & $bin
