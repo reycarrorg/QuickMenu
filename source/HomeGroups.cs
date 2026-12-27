@@ -129,7 +129,26 @@ namespace QuickMenu {
             if(groupOrder.Count==0)groupOrder.AddRange(visibleGroups);
             int to=groupOrder.IndexOf(target);
             groupOrder.Remove(source);groupOrder.Insert(to,source);
-            RefreshActionView();
+            // Each distinct category has a divider between adjacent groups.
+            // Move just the source and the divider on the target side. Mixed
+            // cards may need new dividers, so keep the full layout path there.
+            int from=body.Children.IndexOf(groupViews[source]);
+            int dest=body.Children.IndexOf(groupViews[target]);
+            bool distinct=visibleGroups.Select(OwnerOf).Distinct().Count()==visibleGroups.Count;
+            if(!distinct || from<0 || dest<0 || Math.Abs(dest-from)<2 || error!=null ||
+                homeNotice || PickingSection || choosingApp || managingActions)RefreshActionView();
+            else {
+                SavePreviewPanel();
+                bool down=dest>from;
+                var divider=body.Children[down?from+1:from-1];
+                body.Children.RemoveRange(down?from:from-1,2);
+                body.Children.Insert(down?dest-1:dest,divider);
+                body.Children.Insert(dest,groupViews[source]);
+                visibleGroups.Sort((a,b)=>groupOrder.IndexOf(a).CompareTo(groupOrder.IndexOf(b)));
+                StopTimeout();RestartTimeout();
+                if(!testing)SaveLayout();
+                RestorePreviewPanel();
+            }
             if(InputManager.Current.MostRecentInputDevice is KeyboardDevice){
                 var handle=CardGroup(source)?panelTitles[(PanelKind)source]:groupHandles[source];
                 handle.Focus();handle.BringIntoView();
