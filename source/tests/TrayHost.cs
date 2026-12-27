@@ -18,7 +18,15 @@ static class TrayHost {
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
     const BindingFlags Local=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
     const BindingFlags Static=BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public;
+    [StructLayout(LayoutKind.Sequential)] struct RectPx { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr handle,out RectPx result);
     static Window palette;
+    static bool Within(System.Drawing.Rectangle area,string phase) {
+        RectPx r;
+        if(!GetWindowRect(new WindowInteropHelper(palette).Handle,out r))throw new Exception("GetWindowRect");
+        Console.WriteLine("{0} {1} window {2},{3}..{4},{5}",phase,area,r.Left,r.Top,r.Right,r.Bottom);
+        return r.Left>=area.Left && r.Right<=area.Right && r.Top>=area.Top && r.Bottom<=area.Bottom && r.Bottom>r.Top && r.Right>r.Left;
+    }
     static Forms.NotifyIcon tray;
     static Exception failure;
     static int checks;
@@ -52,7 +60,7 @@ static class TrayHost {
         failure=ex;
         if(Application.Current!=null)Application.Current.Shutdown(1);
     }
-    static void Probe(string binary,string folder) {
+    static void Probe(string binary,string folder,bool checkPlacement) {
         try {
             var app=Application.Current;
             palette=app.MainWindow;
@@ -90,8 +98,31 @@ static class TrayHost {
                     var menu=tray.ContextMenuStrip.Items;
                     menu[0].PerformClick();
                     Check(palette.IsVisible && Flag("home"),"Tray Open callback opens the dashboard");
-                    menu[1].PerformClick();
-                    Check(palette.IsVisible && Flag("onPreferences"),"Tray Preferences callback opens settings");
+                    if(checkPlacement){
+                        int bad=0;
+                        foreach(var screen in Forms.Screen.AllScreens){
+                            var area=screen.WorkingArea;
+                            for(int i=0;i<2;i++){
+                                // Move the isolated palette anchor only. Never move the system pointer.
+                                palette.GetType().GetField("parked",Local).SetValue(palette,new System.Drawing.Point(area.Right-25,area.Bottom-5));
+                                menu[0].PerformClick();
+                                palette.UpdateLayout();
+                                menu[1].PerformClick();
+                                Check(palette.IsVisible && Flag("onPreferences"),"Tray Preferences callback opens settings");
+                                palette.UpdateLayout();
+                                if(!Within(area,"Initial"))bad++;
+                                var f=new DispatcherFrame();
+                                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{ f.Continue=false; }));
+                                Dispatcher.PushFrame(f);
+                                if(!Within(area,"Settled"))bad++;
+                            }
+                        }
+                        Console.WriteLine("Outside the work area: "+bad);
+                        Check(bad==0,"Windows stay inside each work area");
+                    }else{
+                        menu[1].PerformClick();
+                        Check(palette.IsVisible && Flag("onPreferences"),"Tray Preferences callback opens settings");
+                    }
                     menu[3].PerformClick();
                 }catch(Exception ex){poll.Stop();ShutdownOnError(ex);}
             };
@@ -110,8 +141,9 @@ static class TrayHost {
             var data=assembly.GetType("QuickMenu.AppData",true);
             data.GetMethod("UseTestFolder",Static).Invoke(null,new object[]{folder});
             data.GetProperty("TestMenuKey",Static).SetValue(null,true,null);
-            bool first=args.Length==2;
-            if(first)Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>Probe(binary,folder)));
+            bool checkPlacement=args.Length==3 && args[2]=="placement";
+            bool first=args.Length==2 || checkPlacement;
+            if(first)Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>Probe(binary,folder,checkPlacement)));
             int code=(int)assembly.EntryPoint.Invoke(null,new object[]{first?new[]{"--tray"}:new string[0]});
             if(!first)return code;
             if(failure!=null)throw failure;

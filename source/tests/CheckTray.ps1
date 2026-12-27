@@ -1,4 +1,4 @@
-param([string]$Executable=(Join-Path (Split-Path -Parent $PSScriptRoot) 'QuickMenu.exe'), [switch]$CompileOnly)
+param([string]$Executable=(Join-Path (Split-Path -Parent $PSScriptRoot) 'QuickMenu.exe'), [switch]$CompileOnly, [switch]$CheckPlacement)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -16,7 +16,8 @@ try {
     if ($CompileOnly) {Write-Output 'Tray host compiled.'; return}
     $binary=(Get-Item -LiteralPath $Executable).FullName
     Write-Output "QuickMenu.exe SHA-256 $((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
-    $p=Start-Process -FilePath $hostPath -WindowStyle Hidden -PassThru -ArgumentList ('"'+$binary+'" "'+$folder+'"') -RedirectStandardOutput (Join-Path $folder 'out.log') -RedirectStandardError (Join-Path $folder 'err.log')
+    $extra=if($CheckPlacement){' placement'}else{''}
+    $p=Start-Process -FilePath $hostPath -WindowStyle Hidden -PassThru -ArgumentList ('"'+$binary+'" "'+$folder+'"'+$extra) -RedirectStandardOutput (Join-Path $folder 'out.log') -RedirectStandardError (Join-Path $folder 'err.log')
     if (-not $p.WaitForExit(45000)) {
         $p.Kill(); $p.WaitForExit()
         throw 'Isolated tray host timeout.'
