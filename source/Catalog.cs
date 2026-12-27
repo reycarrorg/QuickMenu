@@ -80,20 +80,6 @@ namespace QuickMenu {
             Publish(next,false);ReadBlocked=false;
         }
         internal static string[] Snapshot(){return files.ToArray();}
-        // Mirror .NET Framework MainWindowFinder, including minimized windows.
-        // A picker needs the whole set, so walk the desktop once per request.
-        static HashSet<uint> VisibleProcesses(){
-            var ids=new HashSet<uint>();
-            bool complete=Native.EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
-                const uint GW_OWNER=4;
-                uint id;
-                if(Native.GetWindowThreadProcessId(hwnd,out id)!=0 &&
-                   Native.GetWindow(hwnd,GW_OWNER)==IntPtr.Zero && Native.IsWindowVisible(hwnd))ids.Add(id);
-                return true;
-            },IntPtr.Zero);
-            // A partial enumeration must not hide legitimate suggestions.
-            return complete?ids:null;
-        }
         internal static IEnumerable<string> Suggestions(){
             var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int session;
@@ -110,6 +96,20 @@ namespace QuickMenu {
             foreach(string path in new[]{Path.Combine(Desktop.Local,@"Programs\PushFPS\PushFPS.exe"),Path.Combine(Desktop.Local,@"Programs\HuntsmanLocal\HuntsmanLocal.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"BraveSoftware\Brave-Browser\Application\brave.exe")})
                 if(File.Exists(path))paths.Add(path);
             return paths.Except(files,StringComparer.OrdinalIgnoreCase).OrderBy(Display).Take(8);
+        }
+        // Mirror .NET Framework MainWindowFinder, including minimized windows.
+        // A picker needs the whole set, so walk the desktop once per request.
+        static HashSet<uint> VisibleProcesses(){
+            var ids=new HashSet<uint>();
+            bool complete=Native.EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
+                const uint GW_OWNER=4;
+                uint id;
+                if(Native.GetWindowThreadProcessId(hwnd,out id)!=0 &&
+                   Native.GetWindow(hwnd,GW_OWNER)==IntPtr.Zero && Native.IsWindowVisible(hwnd))ids.Add(id);
+                return true;
+            },IntPtr.Zero);
+            // A partial enumeration must not hide legitimate suggestions.
+            return complete?ids:null;
         }
     }
     internal partial class Palette {
