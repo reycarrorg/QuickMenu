@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,14 +84,44 @@ namespace QuickMenu {
         }
         Button pinnedShortcutsSwitch;
         void LoadUsageView(bool preview){
-            usagePersistent=true;
+            usagePersistent=true;usagePreview=preview;
             totalUsage=LayoutStore.ReadTotal(preview);metricAppsHidden=LayoutStore.ReadMetricHidden(preview);
+        }
+        const string UsageUnsaved="View not saved";
+        bool usagePreview,savingTotal;
+        Task<bool> usageSave;
+        // The main palette owns the preference even for a pinned widget.
+        // Only immutable bools leave the dispatcher. During an outstanding
+        // write, successive reversals collapse to the final requested value.
+        async void SaveUsageView(){
+            if(usageSave!=null)return;
+            bool ok;
+            do {
+                bool value=savingTotal=totalUsage;
+                var write=usageSave=Task.Run(()=>LayoutStore.SaveTotal(false,value));
+                ok=await write;
+                if(usageSave!=write)return; // Quit drained it.
+                usageSave=null;
+            }while(savingTotal!=totalUsage);
+            if(!ok){
+                usageWriteFailed=true;
+                if(otherLabel!=null)otherLabel.Text=UsageUnsaved;
+                if(widget!=null && widget.otherLabel!=null)widget.otherLabel.Text=UsageUnsaved;
+            }
+        }
+        void FlushUsageView(){
+            if(usageSave==null)return;
+            // Wait only for file I/O, never for a UI continuation.
+            bool ok=usageSave.GetAwaiter().GetResult();
+            usageSave=null;
+            if(!ok || savingTotal!=totalUsage)LayoutStore.SaveTotal(false,totalUsage);
         }
         void ToggleUsageView(){
             if(!home || busy || askingQuit || usageView==null)return;
             var owner=mainMenu??this;
             owner.totalUsage=!owner.totalUsage;
-            owner.usageWriteFailed=owner.usagePersistent && !LayoutStore.SaveTotal(owner.testing,owner.totalUsage);
+            owner.usageWriteFailed=owner.usagePersistent && owner.usagePreview && !LayoutStore.SaveTotal(true,owner.totalUsage);
+            if(owner.usagePersistent && !owner.usagePreview)owner.SaveUsageView();
             owner.UpdateUsageView();
             if(owner.widget!=null && owner.widget!=owner)owner.widget.UpdateUsageView();
             if(this!=owner && this!=owner.widget)UpdateUsageView();
@@ -337,7 +368,7 @@ namespace QuickMenu {
             string used=k==1 && data.RamTotal>0?Bytes(data.RamUsed)+" / "+Bytes(data.RamTotal)+"   ·   ":"";
             otherLabel.Text=total?(known?used+PercentPart(load)+" used":pending):
                 available?"Other  "+PercentPart(parts.Last()):"";
-            if(owner.usageWriteFailed)otherLabel.Text="View not saved";
+            if(owner.usageWriteFailed)otherLabel.Text=UsageUnsaved;
             string action=total?"Show share of current usage":"Show usage out of total capacity";
             AutomationProperties.SetHelpText(usageView,action+". "+help);
             AutomationProperties.SetItemStatus(usageView,shareTitle.Text+", "+otherLabel.Text+

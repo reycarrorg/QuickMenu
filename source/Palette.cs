@@ -207,6 +207,7 @@ namespace QuickMenu {
             else Master.Press();
         }
         internal void Quit() {
+            FlushUsageView();
             if(!testing && home && !askingQuit && compact==Compact.Full)SaveLayout();
             CancelActionDrag();
             StopTimeout();
