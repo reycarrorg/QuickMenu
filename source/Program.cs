@@ -278,39 +278,48 @@ namespace QuickMenu {
         [STAThread]
         public static int Main(string[] args) {
             if(args.Length==1 && args[0]=="--owned-test"){Thread.Sleep(10000);return 0;}
-            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-            if(args.Length==2 && args[0]=="--test") {
-                try {
-                    string path=Path.GetFullPath(args[1]);
-                    Directory.CreateDirectory(path);AppData.UseTestFolder(path);
-                    Tests(path);return 0;
-                }
-                catch(Exception ex) {File.WriteAllText(Path.Combine(args[1],"failed.txt"),ex.ToString());return 1;}
-            }
+            if(args.Length==2 && args[0]=="--test")return RunTests(args[1]);
             bool first;
             using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,AppData.Signal,out first)) {
                 if(!first) {if(!args.Contains("--tray"))signal.Set();return 0;}
-                var window=new Palette();
-                var wait=ThreadPool.RegisterWaitForSingleObject(signal,(o,timeout)=>app.Dispatcher.BeginInvoke(new Action(()=>window.Open())),null,-1,false);
-                using(var icon=Icon.ExtractAssociatedIcon(F.Application.ExecutablePath))
-                using(var tray=new F.NotifyIcon {Icon=icon,Text="Quick Menu",Visible=true})
-                using(var menu=new F.ContextMenuStrip()) {
-                    menu.Items.Add("Open Quick Menu",null,delegate {window.Open();});
-                    menu.Items.Add("Preferences",null,delegate {window.Open(true);});
-                    menu.Items.Add(new F.ToolStripSeparator());
-                    menu.Items.Add("Exit and release Menu",null,delegate {app.Shutdown();});
-                    TrayStyle.Apply(menu);
-                    tray.ContextMenuStrip=menu;
-                    tray.MouseClick+=delegate(object o,F.MouseEventArgs e){if(e.Button==F.MouseButtons.Left)window.Open();};
-                    app.Exit+=delegate {wait.Unregister(null);tray.Visible=false;window.Quit();};
-                    app.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e) {
-                        e.Handled=true;
-                        tray.ShowBalloonTip(3500,"Quick Menu","That action could not finish. Reopen Quick Menu.",F.ToolTipIcon.Warning);
-                    };
-                    if(!args.Contains("--tray")) window.Open();
-                    if(!window.Registered && !AppData.Isolated)tray.ShowBalloonTip(5000,"Quick Menu","Menu key unavailable. Click the tray icon to open Quick Menu.",F.ToolTipIcon.Warning);
-                    return app.Run();
-                }
+                return RunOwner(args,signal);
+            }
+        }
+        // Keep WPF out of the entry point so a second launch only opens the event.
+        static Application NewApp() {
+            return new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        }
+        static int RunTests(string folder) {
+            NewApp();
+            try {
+                string path=Path.GetFullPath(folder);
+                Directory.CreateDirectory(path);AppData.UseTestFolder(path);
+                Tests(path);return 0;
+            }
+            catch(Exception ex) {File.WriteAllText(Path.Combine(folder,"failed.txt"),ex.ToString());return 1;}
+        }
+        static int RunOwner(string[] args,EventWaitHandle signal) {
+            var app=NewApp();
+            var window=new Palette();
+            var wait=ThreadPool.RegisterWaitForSingleObject(signal,(o,timeout)=>app.Dispatcher.BeginInvoke(new Action(()=>window.Open())),null,-1,false);
+            using(var icon=Icon.ExtractAssociatedIcon(F.Application.ExecutablePath))
+            using(var tray=new F.NotifyIcon {Icon=icon,Text="Quick Menu",Visible=true})
+            using(var menu=new F.ContextMenuStrip()) {
+                menu.Items.Add("Open Quick Menu",null,delegate {window.Open();});
+                menu.Items.Add("Preferences",null,delegate {window.Open(true);});
+                menu.Items.Add(new F.ToolStripSeparator());
+                menu.Items.Add("Exit and release Menu",null,delegate {app.Shutdown();});
+                TrayStyle.Apply(menu);
+                tray.ContextMenuStrip=menu;
+                tray.MouseClick+=delegate(object o,F.MouseEventArgs e){if(e.Button==F.MouseButtons.Left)window.Open();};
+                app.Exit+=delegate {wait.Unregister(null);tray.Visible=false;window.Quit();};
+                app.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e) {
+                    e.Handled=true;
+                    tray.ShowBalloonTip(3500,"Quick Menu","That action could not finish. Reopen Quick Menu.",F.ToolTipIcon.Warning);
+                };
+                if(!args.Contains("--tray")) window.Open();
+                if(!window.Registered && !AppData.Isolated)tray.ShowBalloonTip(5000,"Quick Menu","Menu key unavailable. Click the tray icon to open Quick Menu.",F.ToolTipIcon.Warning);
+                return app.Run();
             }
         }
         static void Assert(bool b,string text) {if(!b)throw new Exception(text);}
