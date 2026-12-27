@@ -14,7 +14,7 @@ using F=System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Quick Menu")]
 [assembly: System.Reflection.AssemblyDescription("Local keyboard menu for Windows")]
-[assembly: System.Reflection.AssemblyVersion("2.4.3.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.4.0")]
 namespace QuickMenu {
     // Test hosts opt in before creating any windows. Normal launches keep the original profile.
     internal static class AppData {
@@ -377,12 +377,23 @@ namespace QuickMenu {
             }
             using(var ico=Icon.ExtractAssociatedIcon(F.Application.ExecutablePath))
                 Assert(ico!=null && ico.Width>0,"icon");
-            var displays=Displays.List();
-            if(displays.Count>1) {
-                var plan=Displays.Plan(displays,displays[1]);
-                Assert(plan[1].Primary,"wrong main");
-                Assert(Displays.Same(Displays.Plan(plan,plan[0]),displays,true),"round trip");
-                Assert(Displays.Same(plan,displays,false),"mode preservation");
+            // The OS lists displays by name. The primary can be any index.
+            // Exercise every destination in memory, including negative origins.
+            var stacked=new System.Collections.Generic.List<MonitorInfo>{
+                new MonitorInfo{Id="A",X=-810,Y=1440,W=5120,H=1440,Hz=120},
+                new MonitorInfo{Id="B",X=0,Y=0,W=3440,H=1440,Hz=180},
+                new MonitorInfo{Id="C",X=-1920,Y=0,W=1920,H=1080,Hz=60}
+            };
+            foreach(var displays in new[]{Displays.List(),stacked}) {
+                if(displays.Count<2)continue;
+                int original=displays.FindIndex(m=>m.Primary);
+                Assert(original>=0,"missing primary");
+                for(int destination=0;destination<displays.Count;destination++){
+                    var plan=Displays.Plan(displays,displays[destination]);
+                    Assert(plan[destination].Primary,"wrong main");
+                    Assert(Displays.Same(Displays.Plan(plan,plan[original]),displays,true),"round trip");
+                    Assert(Displays.Same(plan,displays,false),"mode preservation");
+                }
             }
             int s=Process.GetCurrentProcess().SessionId;
             Assert(Desktop.Matches(Client.ChatGPT,"ChatGPT",@"C:\App\ChatGPT.exe",s),"ChatGPT");
