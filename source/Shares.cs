@@ -278,6 +278,32 @@ namespace QuickMenu {
             result[raw.Length]=Math.Max(0,100-result.Sum());
             return result;
         }
+        static string LargestContributors(Sample data,HashSet<string> mapped,int k,double factor) {
+            // The tooltip needs only four rows. Ignore small or noncompetitive
+            // shares before hashing names. Strict comparison keeps ties stable.
+            var best=new Usage[4];
+            int count=0;
+            foreach(var app in data.Apps.Values) {
+                double value=app.Share[k];
+                if(!(value>=.1) || (count==best.Length && value<=best[count-1].Share[k]) ||
+                    mapped.Contains(app.Name))continue;
+                int pos=Math.Min(count,best.Length-1);
+                while(pos>0 && value>best[pos-1].Share[k]) {
+                    best[pos]=best[pos-1];
+                    pos--;
+                }
+                best[pos]=app;
+                if(count<best.Length)count++;
+            }
+            if(count==0)return "";
+            var lines=new string[count];
+            for(int i=0;i<count;i++){
+                var app=best[i];
+                string name=System.IO.Path.IsPathRooted(app.Name)?Catalog.Display(app.Name):app.Name;
+                lines[i]=name+"   "+PercentPart(app.Share[k]*factor);
+            }
+            return "\n\nLargest measured contributors\n"+String.Join("\n",lines);
+        }
         void PaintShares(Sample data) {
             if(shareTitle==null)return;
             int k=selectedMetric;
@@ -288,11 +314,14 @@ namespace QuickMenu {
             bool available=load>0 && (k!=2 || data.GpuShares);
             double factor=total?load/100:1;
             string name=ResourceNames[k];
+            var mapped=available?new HashSet<string>(StringComparer.OrdinalIgnoreCase):null;
             var raw=new double[shown.Count];
             for(int i=0;i<shown.Count;i++){
                 Client app=shown[i];Usage row;
                 string key=Catalog.Custom(app)?Catalog.PathFor(app):app.ToString();
-                raw[i]=available && data.Apps.TryGetValue(key,out row) && (displayedClients&(1<<(int)app))!=0 ? row.Share[k] : -1;
+                bool running=(displayedClients&(1<<(int)app))!=0;
+                if(available && running)mapped.Add(key);
+                raw[i]=available && running && data.Apps.TryGetValue(key,out row) ? row.Share[k] : -1;
             }
             var parts=Portions(raw);
             for(int i=0;i<parts.Length;i++)parts[i]*=factor;
@@ -315,14 +344,7 @@ namespace QuickMenu {
                 (total && known?", "+PercentPart(free)+" unused":""));
             shareTitle.ToolTip=help;
             string otherHelp="Windows, apps off this page and unattributed use"+(k==1?", including shared memory":"");
-            if(available) {
-                var mapped=new HashSet<string>(shown.Where(app=>(displayedClients&(1<<(int)app))!=0)
-                    .Select(app=>Catalog.Custom(app)?Catalog.PathFor(app):app.ToString()),StringComparer.OrdinalIgnoreCase);
-                var largest=data.Apps.Values.Where(app=>!mapped.Contains(app.Name) && app.Share[k]>=.1)
-                    .OrderByDescending(app=>app.Share[k]).Take(4).Select(app=>
-                        (System.IO.Path.IsPathRooted(app.Name)?Catalog.Display(app.Name):app.Name)+"   "+PercentPart(app.Share[k]*factor)).ToArray();
-                if(largest.Length>0)otherHelp+="\n\nLargest measured contributors\n"+String.Join("\n",largest);
-            }
+            if(available)otherHelp+=LargestContributors(data,mapped,k,factor);
             otherLabel.ToolTip=otherHelp;ToolTipService.SetInitialShowDelay(otherLabel,200);
             for(int i=0;i<parts.Length;i++) {
                 if(i==shown.Count){segments[i].ToolTip=otherLabel.ToolTip;continue;}
