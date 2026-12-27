@@ -84,16 +84,44 @@ namespace QuickMenu {
             var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int session;
             using(var current=Process.GetCurrentProcess())session=current.SessionId;
+            var visible=VisibleProcesses();
             foreach(var p in Process.GetProcesses())using(p) {
                 try {
-                    if(p.SessionId!=session || p.MainWindowHandle==IntPtr.Zero)continue;
+                    if(p.SessionId!=session)continue;
+                    if(!HasWindow(p,visible))continue;
                     string path=p.MainModule.FileName;
-                    if(Allowed(path)&&File.Exists(path))paths.Add(path);
+                    if(!paths.Contains(path) && Allowed(path) && File.Exists(path))paths.Add(path);
                 }catch{}
             }
             foreach(string path in new[]{Path.Combine(Desktop.Local,@"Programs\PushFPS\PushFPS.exe"),Path.Combine(Desktop.Local,@"Programs\HuntsmanLocal\HuntsmanLocal.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"BraveSoftware\Brave-Browser\Application\brave.exe")})
                 if(File.Exists(path))paths.Add(path);
             return paths.Except(files,StringComparer.OrdinalIgnoreCase).OrderBy(Display).Take(8);
+        }
+        // Mirror .NET Framework MainWindowFinder, including minimized windows.
+        // A picker needs the whole set, so walk the desktop once per request.
+        static Dictionary<uint,IntPtr> VisibleProcesses(){
+            var ids=new Dictionary<uint,IntPtr>();
+            bool complete=Native.EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
+                const uint GW_OWNER=4;
+                uint id;
+                if(Native.GetWindowThreadProcessId(hwnd,out id)!=0 &&
+                   Native.GetWindow(hwnd,GW_OWNER)==IntPtr.Zero && Native.IsWindowVisible(hwnd) &&
+                   !ids.ContainsKey(id))ids.Add(id,hwnd);
+                return true;
+            },IntPtr.Zero);
+            // A partial enumeration must not hide legitimate suggestions.
+            return complete?ids:null;
+        }
+        static bool HasWindow(Process process,Dictionary<uint,IntPtr> visible){
+            if(visible==null)return process.MainWindowHandle!=IntPtr.Zero;
+            IntPtr hwnd;
+            uint id=(uint)process.Id,owner;
+            if(!visible.TryGetValue(id,out hwnd))return false;
+            // The desktop may have changed while collecting the process list.
+            // A closed or recycled window must not qualify a background process.
+            if(Native.GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==id &&
+               Native.GetWindow(hwnd,4)==IntPtr.Zero && Native.IsWindowVisible(hwnd))return true;
+            return process.MainWindowHandle!=IntPtr.Zero;
         }
     }
     internal partial class Palette {
