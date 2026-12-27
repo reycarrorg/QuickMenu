@@ -93,21 +93,45 @@ namespace QuickMenu {
                     || file.IndexOf(@"\Ubisoft\",StringComparison.OrdinalIgnoreCase)>=0;
             }
         }
+        // Only the set of matching clients is needed. Several installed apps can
+        // share a process name, or even also match a built-in alias.
+        static readonly Dictionary<string,int> BuiltInNames=IndexNames();
+        static Dictionary<string,int> IndexNames() {
+            var lookup=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            for(int i=0;i<Names.Length;i++)
+                foreach(string name in Names[i])lookup.Add(name,1<<i);
+            return lookup;
+        }
         internal static int Clients(){return Clients(Catalog.Snapshot());}
         internal static int Clients(string[] extra) {
-            int result=0;var byName=extra.Select(Path.GetFileNameWithoutExtension).ToArray();
+            var lookup=BuiltInNames;
+            if(extra.Length>0) {
+                lookup=new Dictionary<string,int>(BuiltInNames,StringComparer.OrdinalIgnoreCase);
+                for(int k=0;k<extra.Length;k++) {
+                    string name=Path.GetFileNameWithoutExtension(extra[k]);
+                    int mask;lookup.TryGetValue(name,out mask);
+                    lookup[name]=mask|(1<<(4+k));
+                }
+            }
+            // 4 built-ins and at most 24 validated custom shortcuts fit in this mask.
+            int result=0,all=(1<<(4+extra.Length))-1;
             foreach(var p in Process.GetProcesses()) using(p) {
+                if(result==all)continue; // Dispose every Process object even after the last match.
                 try {
-                    var name=p.ProcessName;
-                    for(int k=0;k<byName.Length;k++) {
-                        if(!String.Equals(name,byName[k],StringComparison.OrdinalIgnoreCase))continue;
-                        if(p.SessionId==Session && String.Equals(extra[k],p.MainModule.FileName,StringComparison.OrdinalIgnoreCase) &&
-                           Catalog.Allowed(extra[k]))result|=1<<(4+k);
+                    string name=p.ProcessName;
+                    int pending;
+                    if(!lookup.TryGetValue(name,out pending) || (pending&~result)==0)continue;
+                    pending&=~result;
+                    int session=p.SessionId;
+                    if(session!=Session)continue;
+                    string file=p.MainModule.FileName;
+                    for(int k=0;k<extra.Length;k++) {
+                        int bit=1<<(4+k);
+                        if((pending&bit)!=0 && String.Equals(extra[k],file,StringComparison.OrdinalIgnoreCase) &&
+                           Catalog.Allowed(extra[k]))result|=bit;
                     }
                     for(int i=0;i<Names.Length;i++) {
-                        if((result&(1<<i))!=0 || !Names[i].Contains(name,StringComparer.OrdinalIgnoreCase))continue;
-                        if(Matches((Client)i,name,p.MainModule.FileName,p.SessionId))result|=1<<i;
-                        break;
+                        if((pending&(1<<i))!=0 && Matches((Client)i,name,file,session))result|=1<<i;
                     }
                 } catch(Exception) { }
             }
