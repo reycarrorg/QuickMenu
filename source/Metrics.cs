@@ -144,11 +144,9 @@ namespace QuickMenu {
         [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr query);
         [DllImport("pdh.dll",CharSet=CharSet.Unicode)] static extern uint PdhGetFormattedCounterArray(IntPtr counter,uint format,ref uint size,out uint count,IntPtr data);
         [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr query);
-        [StructLayout(LayoutKind.Explicit,Size=24)] struct Count {
-            [FieldOffset(0)]internal IntPtr key;
-            [FieldOffset(8)]internal uint status;
-            [FieldOffset(16)]internal double value;
-        }
+        // x64 PDH_FMT_COUNTERVALUE_ITEM_W contains the name pointer,
+        // CStatus and a double at byte offsets 0, 8 and 16 respectively.
+        const int ItemSize=24,StatusOffset=8,ValueOffset=16;
         // NVML is optional. Restrict dynamic loading to the Windows driver location.
         [StructLayout(LayoutKind.Sequential)] struct Rates {public uint gpu,memory;}
         [DllImport("nvml.dll",CallingConvention=CallingConvention.Cdecl),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]static extern int nvmlInit_v2();
@@ -175,9 +173,14 @@ namespace QuickMenu {
             return true;
         }
         internal static void Add(Dictionary<string,Engine> engines,string key,double value,bool includeApps=true) {
-            if(String.IsNullOrEmpty(key)||!key.StartsWith("pid_",StringComparison.OrdinalIgnoreCase)||value<0||double.IsNaN(value)||double.IsInfinity(value))return;
+            TryAdd(engines,key,value,includeApps,true);
+        }
+        // False means this valid row needs a new engine before it can be
+        // counted. Malformed rows are ignored without requiring a retry.
+        static bool TryAdd(Dictionary<string,Engine> engines,string key,double value,bool includeApps,bool create) {
+            if(String.IsNullOrEmpty(key)||!key.StartsWith("pid_",StringComparison.OrdinalIgnoreCase)||value<0||double.IsNaN(value)||double.IsInfinity(value))return true;
             int end=key.IndexOf('_',4),kind=key.IndexOf("_engtype_",StringComparison.OrdinalIgnoreCase);
-            int pid;if(end<5 || kind<end || !ReadPid(key,end,out pid))return;
+            int pid;if(end<5 || kind<end || !ReadPid(key,end,out pid))return true;
             Engine engine=null;
             // A typical adapter has just a few engines repeated across hundreds of
             // processes. Compare slices directly, bounding the linear search.
@@ -188,12 +191,16 @@ namespace QuickMenu {
             }
             if(engine==null){
                 string name=key.Substring(end,kind-end);
-                if(!engines.TryGetValue(name,out engine))engines[name]=engine=new Engine{Name=key.Substring(kind+9).Split('#')[0]};
+                if(!engines.TryGetValue(name,out engine)){
+                    if(!create)return false;
+                    engines[name]=engine=new Engine{Name=key.Substring(kind+9).Split('#')[0]};
+                }
             }
-            if(value==0)return;
+            if(value==0)return true;
             engine.Sum+=value;
-            if(!includeApps)return;
+            if(!includeApps)return true;
             double old;engine.ByPid.TryGetValue(pid,out old);engine.ByPid[pid]=old+value;
+            return true;
         }
         internal static bool Assign(Sample sample,Dictionary<int,string> apps,IEnumerable<Engine> engines) {
             Engine peak=null;
@@ -225,13 +232,33 @@ namespace QuickMenu {
             uint size=0,count;
             uint status=PdhGetFormattedCounterArray(counter,0x8200,ref size,out count,IntPtr.Zero);
             if((status!=0x800007D2 && status!=0)||size==0 || size>32*1024*1024)return false;
+            uint capacity=size/ItemSize;
             var buf=Marshal.AllocHGlobal((int)size);
             var engines=new Dictionary<string,Engine>(StringComparer.OrdinalIgnoreCase);
             try {
-                if(PdhGetFormattedCounterArray(counter,0x8200,ref size,out count,buf)!=0 || count>size/24)return false;
-                for(int i=0;i<count;i++) {
-                    var c=(Count)Marshal.PtrToStructure(IntPtr.Add(buf,i*24),typeof(Count));
-                    if(c.status==0 || c.status==1)Add(engines,Marshal.PtrToStringUni(c.key),c.value,apps!=null);
+                if(PdhGetFormattedCounterArray(counter,0x8200,ref size,out count,buf)!=0 ||
+                    count>capacity || count>size/ItemSize)return false;
+                // Keep the first valid engine even at zero. Defer subsequent
+                // zero rows until a new active engine needs their tie order
+                // and first display name. Each deferred range is read at most
+                // once and already-counted active rows are never added again.
+                int end=(int)count*ItemSize,pending=-1;
+                for(int off=0;off<end;off+=ItemSize) {
+                    if((uint)Marshal.ReadInt32(buf,off+StatusOffset)>1)continue;
+                    double value=BitConverter.Int64BitsToDouble(Marshal.ReadInt64(buf,off+ValueOffset));
+                    if(value==0 && engines.Count!=0){
+                        if(pending<0)pending=off;
+                        continue;
+                    }
+                    string key=Marshal.PtrToStringUni(Marshal.ReadIntPtr(buf,off));
+                    if(TryAdd(engines,key,value,apps!=null,pending<0))continue;
+                    for(int prev=pending;prev<off;prev+=ItemSize) {
+                        if((uint)Marshal.ReadInt32(buf,prev+StatusOffset)>1 ||
+                            BitConverter.Int64BitsToDouble(Marshal.ReadInt64(buf,prev+ValueOffset))!=0)continue;
+                        Add(engines,Marshal.PtrToStringUni(Marshal.ReadIntPtr(buf,prev)),0,false);
+                    }
+                    pending=-1;
+                    Add(engines,key,value,apps!=null);
                 }
             } finally {Marshal.FreeHGlobal(buf);}
             return Assign(sample,apps,engines.Values);
