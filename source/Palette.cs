@@ -269,8 +269,19 @@ namespace QuickMenu {
             surface.InvalidateMeasure();
             if(monitor==null || testing) return;
             if(home && NeedsLiveRefresh)live.Start();
-            var a=monitor.WorkingArea;
             var scale=source.CompositionTarget.TransformToDevice;
+            var fit=MeasurePlacement(monitor.WorkingArea,scale);
+            Left=fit.X/scale.M11;
+            Top=fit.Y/scale.M22;
+        }
+        Point MeasurePlacement(System.Drawing.Rectangle a,Matrix scale) {
+            // Invalidate the visual ancestors between the stack and the surface.
+            // Otherwise the scroll presenter can reuse the previous page's
+            // height before WPF has processed the pending layout pass.
+            for(var node=VisualTreeHelper.GetParent(body);node!=null && node!=surface;node=VisualTreeHelper.GetParent(node)){
+                var element=node as UIElement;
+                if(element!=null)element.InvalidateMeasure();
+            }
             Width=Math.Min(PreferredWidth,Math.Max(1,Math.Floor((a.Width-2*PaletteBounds.Inset)/scale.M11)));
             MaxHeight=Math.Max(1,Math.Floor((a.Height-2*PaletteBounds.Inset)/scale.M22));
             viewport.MaxHeight=Math.Max(1,MaxHeight-VerticalInsets);
@@ -278,9 +289,7 @@ namespace QuickMenu {
             surface.Measure(new Size(Width,double.PositiveInfinity));
             double w=Width*scale.M11,h=surface.DesiredSize.Height*scale.M22;
             var wanted=parked.HasValue?new Point(parked.Value.X,parked.Value.Y):new Point(anchor.X-w/2,anchor.Y-65*scale.M22);
-            var fit=PaletteBounds.Clamp(a,wanted,w,h);
-            Left=fit.X/scale.M11;
-            Top=fit.Y/scale.M22;
+            return PaletteBounds.Clamp(a,wanted,w,h);
         }
         internal void Open(bool prefs=false,string notice="") {
             if(pending!=null || busy){Activate();return;}
