@@ -17,3 +17,11 @@ Desktop.ini
 /opacity.txt
 /screenshots.txt
 /status.txt
+
+/source/*.exe
+/source/*.obj
+/source/QuickMenu.ico
+/source/TestResults/
+/QuickMenu-Tabs.exe
+/PreviewChecks/
+/bench/out/

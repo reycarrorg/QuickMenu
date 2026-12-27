@@ -1,0 +1,99 @@
+QuickMenu • Tab preview for Windows 11 x64
+
+Extract this entire ZIP into a folder you control. Open QuickMenu-Tabs.exe there.
+The preview uses Windows .NET Framework 4.8. No installer or elevation is needed.
+
+Sound has wide device buttons and a volume slider. Use the speaker icon to
+mute, or the mixer icon to adjust each app. Click a mixer icon to mute its
+app. The example devices and controls use sample data. In this preview
+the running count in Debug lets you try zero through five sample apps.
+
+Click System, Quick actions, Performance or Shortcuts to add or close a
+section. Closing the last one dismisses Quick Menu. Reopen it to return to
+that section. Drag a tab or a group heading to change the layout. Empty
+section space also works when two or more sections are open. Ctrl+Tab
+moves focus. Enter toggles a tab and Ctrl+Up or Ctrl+Down changes order.
+Right-click a tab to add or remove its section, or hide the entire section
+bar. Restore it in Preferences or right-click the title or + and select
+Show section bar.
+
+Quick actions wrap after four tiles. Open More actions, then drag a tile
+into the main rows to pin it. Drag it back to unpin it. Drag within either
+list to reorder, or use Alt+Left or Alt+Right. Right-click to hide an action.
+More actions > Manage actions restores hidden items and creates shortcuts
+to apps, folders and HTTPS websites. Add & pin places one in the main rows.
+
+The six-dot grip marks Sound, Display, Screenshot and Mic settings. Click
+to expand an attached picker or drop the tile over a green panel to replace
+it. Press Esc to cancel a drag. Sound and Mic settings use full width.
+
+Shortcuts shows up to five app icons. Running apps appear in priority order.
+Manage opens My apps to change priority. Hover for a name. Click a running
+app to see its quit confirmation. Right-click and choose Pin to Shortcuts
+to keep it after it closes. Only pinned apps can be reopened from this row.
+Choose Pin app in a vacant position to add a shortcut. Closed pinned apps
+fill remaining positions after running apps. Unpinning never removes an app
+from the PC. Shift+F10 opens the context menu from the keyboard.
+
+Select CPU, RAM or GPU in Performance to update the app percentages. Click
+the usage bar to switch between shares of current use and percentages of
+total capacity. In the total view, colored segments show app usage, gray
+shows other usage and the unused part stays on the right. This choice is saved
+for Shortcuts and pinned Metrics. GPU readings can refer to the busiest
+engine. A dash means no per-app reading is available.
+
+Pin metrics adds an FPS readout beside CPU, RAM and GPU. The Shortcuts switch
+hides or restores the usage bar and five app positions in the pinned panel
+only. Back in the upper right returns to the full menu.
+Preferences groups appearance, startup, Menu key and app management.
+The preview uses 144 as an example FPS value. It never starts the native
+reader. For a native build with FPS, use .\source\Build.ps1 -WithFrameRate
+with Visual Studio 18 x64 Build Tools, Windows SDK and the NVIDIA FrameView
+public SDK installed. Keep the two output executables together.
+
+The open ring left of the title counts down until Quick Menu closes.
+Click the ring or press P to pin the window on top. A center dot appears
+while pinned. Click again to unpin and restart the timer. Moving the pointer
+pauses the countdown. If the ring is red, motion restores one second above
+the red threshold. The countdown resumes when the pointer comes to rest.
+The preview stays open at zero so you can keep editing.
+
+Sample battery levels appear at the bottom right. The mouse and headset
+buttons open the actual Logitech G HUB app if installed.
+
+Debug sits below the menu in the preview only. Open it to play, pause, reset
+or scrub the countdown. Select Normal, Warning or Critical, then a color dot
+to set that stage. The ring turns red at 35% and stays red through the last 15%.
+Drag Duration (1 to 30 seconds), Ring (1 to 4 pixels), Mouse or Headset to
+try new values. The sample clock never dismisses the preview. Switching tabs
+pauses it and keeps the chosen values. Reset in the top toolbar clears them.
+Under Selected buttons, compare solid and tinted highlights. Default restores
+each control's original style. High contrast and lower button opacity keep
+the accessible style. These comparisons only affect the preview.
+
+Use Backspace to return from a detail screen. The gear opens Preferences.
+Screens opens example views and adds sections to the shared menu.
+
+Before (B) shows an image of the original single-page dashboard on first launch.
+Latest returns to the interactive preview. After a saved edit reloads, Before
+compares that edit with the previous live revision instead.
+The preview follows the Windows app theme. L switches to an explicit theme.
+Shift+L restores automatic light and dark mode. In Preferences, System uses
+a softer shade of the Windows accent. Hover tips appear on icons without labels.
+Windows 11 draws the Mica background. The preview uses a solid surface when
+the Windows backdrop is unavailable, including with transparency turned off.
+Pick (I) identifies a control and its size.
+Mention the label and your change in chat. Pick never sends a message.
+Reset (R) restores sample data and resets the saved preview layouts.
+
+The preview keeps its layouts separate from the Windows app. Automatic dismissal
+is off. Pinning keeps the preview window on top. More actions, G HUB, Sound
+settings, Display settings and Windows mixer open real destinations.
+The preview simulates other device, capture, launch and quit actions.
+Changes to sample data do not modify the native app's saved preferences.
+
+Only the active folder updates when a file is saved. A second extracted copy
+is independent. The preview recompiles local C# code, so use trusted files only.
+It watches source/*.cs and preview/Fixtures.cs and preview/Surface.cs.
+To rebuild the preview host and run the checks, close it and run
+.\BuildPreview.ps1 -Test in PowerShell from this folder.
