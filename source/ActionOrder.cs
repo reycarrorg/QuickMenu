@@ -69,9 +69,41 @@ namespace QuickMenu {
             // Leave hidden slots in place when an action is currently expanded.
             int next=0;
             for(int i=0;i<order.Count;i++)if(SameActionRow(item,order[i]))order[i]=visible[next++];
-            RefreshActionView();
+            if(!MoveWithinActionGrid(orderTiles[item],orderTiles[target],to-from))RefreshActionView();
             Button moved;
-            if(InputManager.Current.MostRecentInputDevice is KeyboardDevice && orderTiles.TryGetValue(item,out moved))moved.Focus();
+            if(InputManager.Current.MostRecentInputDevice is KeyboardDevice && orderTiles.TryGetValue(item,out moved)){moved.Focus();moved.BringIntoView();}
+            return true;
+        }
+        static void PositionActionTile(Button tile,int index,int columns,bool above){
+            tile.Margin=new Thickness(0,above || index>=columns?ActionGap:0,0,0);
+            Grid.SetRow(tile,index/columns);
+            Grid.SetColumn(tile,(index%columns)*2);
+        }
+        bool MoveWithinActionGrid(Button tile,Button target,int delta){
+            if(!HasSection(Category.QuickActions) || openPicker.HasValue || PickingSection || managingActions ||
+                choosingApp || inlineEditor!=null || shortcutMenu!=null || heldTile!=null || dragging || error!=null)return false;
+            // Start consumes an error into a leading paragraph. Footer may also
+            // carry a one-shot message. Allow the usual rebuild to clear either.
+            var row=sectionPicker==null?null:sectionPicker.Parent as Grid;
+            var footer=row==null?null:row.Parent as StackPanel;
+            if(footer==null || footer.Children.Count!=1 || body.Children.Count==0 || body.Children[0] is TextBlock)return false;
+            var grid=tile.Parent as Grid;
+            if(grid==null || target.Parent!=grid)return false;
+            int from=grid.Children.IndexOf(tile),to=grid.Children.IndexOf(target);
+            int columns=(grid.ColumnDefinitions.Count+1)/2;
+            if(from<0 || to<0 || to-from!=delta || columns<1 || columns>4 || !(grid.Children[0] is Button))return false;
+            int first=Math.Min(from,to),last=Math.Max(from,to);
+            for(int i=first;i<=last;i++)if(!(grid.Children[i] is Button) || grid.Children[i]==managementTile)return false;
+            bool above=((Button)grid.Children[0]).Margin.Top>0;
+            SavePreviewPanel();
+            // Child order controls keyboard traversal and automation, so move
+            // the actual element as well as the affected row and column slots.
+            grid.Children.RemoveAt(from);
+            grid.Children.Insert(to,tile);
+            for(int i=first;i<=last;i++)PositionActionTile((Button)grid.Children[i],i,columns,above);
+            StopTimeout();RestartTimeout();
+            if(!testing)SaveLayout();
+            RestorePreviewPanel();
             return true;
         }
         Grid ActionGrid(int[] ids,int start,int end,int columns,bool extra,bool above,Master.State master,bool? hidden){
@@ -96,8 +128,8 @@ namespace QuickMenu {
                     HookOrderedAction(tile,id,extra);
                     if(id<LauncherStart)AddHideCommand(tile,(int)slots[TileSlot(id)]);
                 }
-                tile.Margin=new Thickness(0,above || index>=columns?ActionGap:0,0,0);
-                Grid.SetRow(tile,index/columns);Place(grid,(index%columns)*2,tile);
+                PositionActionTile(tile,index,columns,above);
+                grid.Children.Add(tile);
             }
             return grid;
         }
