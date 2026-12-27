@@ -1,0 +1,9 @@
+variant,scenario,rows,iterations,p50_us,p95_us,allocated_B_op
+base,paint_layout,150,1600,377.300,513.300,48733
+rank,paint_layout,150,1600,357.800,472.600,44498
+rank,paint_layout,150,1600,372.400,470.400,44498
+base,paint_layout,150,1600,389.400,504.500,48733
+rank,paint_layout,150,1600,422.200,788.700,44498
+base,paint_layout,150,1600,448.500,667.200,48733
+base,paint_layout,150,1600,456.600,593.200,48733
+rank,paint_layout,150,1600,409.700,474.900,44498
