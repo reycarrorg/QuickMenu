@@ -88,7 +88,7 @@ namespace QuickMenu {
             foreach(var p in Process.GetProcesses())using(p) {
                 try {
                     if(p.SessionId!=session)continue;
-                    if(visible==null ? p.MainWindowHandle==IntPtr.Zero : !visible.Contains((uint)p.Id))continue;
+                    if(!HasWindow(p,visible))continue;
                     string path=p.MainModule.FileName;
                     if(!paths.Contains(path) && Allowed(path) && File.Exists(path))paths.Add(path);
                 }catch{}
@@ -99,17 +99,29 @@ namespace QuickMenu {
         }
         // Mirror .NET Framework MainWindowFinder, including minimized windows.
         // A picker needs the whole set, so walk the desktop once per request.
-        static HashSet<uint> VisibleProcesses(){
-            var ids=new HashSet<uint>();
+        static Dictionary<uint,IntPtr> VisibleProcesses(){
+            var ids=new Dictionary<uint,IntPtr>();
             bool complete=Native.EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
                 const uint GW_OWNER=4;
                 uint id;
                 if(Native.GetWindowThreadProcessId(hwnd,out id)!=0 &&
-                   Native.GetWindow(hwnd,GW_OWNER)==IntPtr.Zero && Native.IsWindowVisible(hwnd))ids.Add(id);
+                   Native.GetWindow(hwnd,GW_OWNER)==IntPtr.Zero && Native.IsWindowVisible(hwnd) &&
+                   !ids.ContainsKey(id))ids.Add(id,hwnd);
                 return true;
             },IntPtr.Zero);
             // A partial enumeration must not hide legitimate suggestions.
             return complete?ids:null;
+        }
+        static bool HasWindow(Process process,Dictionary<uint,IntPtr> visible){
+            if(visible==null)return process.MainWindowHandle!=IntPtr.Zero;
+            IntPtr hwnd;
+            uint id=(uint)process.Id,owner;
+            if(!visible.TryGetValue(id,out hwnd))return false;
+            // The desktop may have changed while collecting the process list.
+            // A closed or recycled window must not qualify a background process.
+            if(Native.GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==id &&
+               Native.GetWindow(hwnd,4)==IntPtr.Zero && Native.IsWindowVisible(hwnd))return true;
+            return process.MainWindowHandle!=IntPtr.Zero;
         }
     }
     internal partial class Palette {

@@ -64,7 +64,12 @@ namespace QuickMenu {
             }
         }
         internal static Process GetCurrentProcess(){return new Process();}
-        internal static Process[] GetProcesses(){return Rows;}
+        internal static Action OnRead;
+        internal static Process[] GetProcesses(){
+            var action=OnRead;OnRead=null;
+            if(action!=null)action();
+            return Rows;
+        }
         public void Dispose(){Disposed++;}
     }
     internal static class SuggestionReplay {
@@ -114,9 +119,27 @@ namespace QuickMenu {
                 times[(int)Math.Ceiling(.95*repeats)-1]*1e6/Stopwatch.Frequency,
                 bytes/repeats,Native.Passes,Native.Visits,Process.Paths,File.Reads);
         }
+        static void WindowChurn(){
+            // Invalidate a cached owner before checking process metadata.
+            // An alternate ownerless window for that PID must remain sufficient.
+            for(int test=0;test<5;test++){
+                var path=@"C:\Apps\NewApp.exe";
+                Process.Rows=new[]{new Process{Id=19,SessionId=3,FileName=path}};
+                Native.Table=new[]{new Win(19,true,false),new Win(19,test==3,false)};
+                Process.OnRead=delegate{
+                    if(test==0)Native.Table[0].Pid=20;   // handle recycled to another PID
+                    if(test==1)Native.Table[0].Owned=true;
+                    if(test>=2)Native.Table[0].Visible=false;
+                    if(test==4)Process.Rows[0].Denied=true;
+                };
+                expected=test==3?new[]{path}:new string[0];
+                Check();
+            }
+        }
         static void Main(){
             CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
             AppDomain.MonitoringIsEnabled=true;
+            WindowChurn();
             var rand=new Random(11);
             for(int i=0;i<120;i++){
                 int count=rand.Next(200),windows=rand.Next(300);
