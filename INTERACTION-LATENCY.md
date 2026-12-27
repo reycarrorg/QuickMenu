@@ -1,5 +1,7 @@
 # Quick Menu interaction latency review
 
+**2.4.4 update** This historical review covers the initial experiments. See the [new results and decisions](QA-2.4.4.md) for the revised Sound implementation, included changes and remaining hardware checks.
+
 **Baseline** [97b23c5](https://github.com/reycarrorg/QuickMenu/commit/97b23c5) · **Tested integration** [fe99470](https://github.com/reycarrorg/QuickMenu/commit/fe99470) · Windows x64, .NET Framework, optimized builds
 
 Four changes are in the integration build. The six draft PRs below were tested separately and together in an additional engineering build. They are excluded from fe99470. None requires a profile migration. The QA checkpoint and the release candidate are separate branches.

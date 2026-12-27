@@ -1,8 +1,8 @@
-# Quick Menu 2.4.3 for Windows 11
+# Quick Menu 2.4.4 for Windows 11
 
 This is a performance candidate for review. It retains the 2.4.2 design, adds conditional sampling, endpoint reuse and post-layout bounds checks. No release or installation is implied.
 
-Read the [measurements and decisions](PERFORMANCE.md), [reproduction instructions](bench/README.md) and [original QA checkpoint](https://github.com/reycarrorg/QuickMenu/tree/7109f35fbdfb85cddcb23c2f426c5da00d5754f6).
+Start with the [2.4.4 changes and regression checklist](QA-2.4.4.md). See the earlier [measurements and decisions](PERFORMANCE.md), [reproduction instructions](bench/README.md) and [original QA checkpoint](https://github.com/reycarrorg/QuickMenu/tree/7109f35fbdfb85cddcb23c2f426c5da00d5754f6).
 
 Use the Menu key or tray icon to open Quick Menu. Combine System, Quick actions, Performance and Shortcuts with a single click. Choose **Pin metrics** to add a foreground FPS readout. The pinned Shortcuts switch controls the app row and usage bar. Click the bar to switch between shares of current use and percentages of total capacity.
 
