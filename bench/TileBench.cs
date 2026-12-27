@@ -1,5 +1,5 @@
 // Exercise the production tile reorder path with hidden WPF layout and simulated
-// data. No HWND, live app launch, shortcut registration or preference writes.
+// data. No visible window, live app launch, shortcut registration or preference writes.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
