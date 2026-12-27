@@ -99,7 +99,24 @@ namespace QuickMenu {
             if(e.Button!=F.MouseButtons.Left){DialogResult=F.DialogResult.Cancel;return;}
             Capture=true;started=true;from=at=e.Location;Invalidate();
         }
-        protected override void OnMouseMove(F.MouseEventArgs e){at=e.Location;Invalidate();}
+        internal static D.Rectangle HintBounds(D.Point point,D.Size size) {
+            return new D.Rectangle(Math.Max(2,Math.Min(size.Width-225,point.X+16)),
+                Math.Max(2,Math.Min(size.Height-40,point.Y+18)),220,33);
+        }
+        internal static D.Rectangle MoveDamage(D.Point before,D.Point after,D.Size size,bool dragging,bool window) {
+            var bounds=new D.Rectangle(D.Point.Empty,size);
+            // During an area drag the selection and its border change too.
+            if(dragging && !window)return bounds;
+            var previous=HintBounds(before,size);
+            var next=HintBounds(after,size);
+            if(previous==next)return D.Rectangle.Empty;
+            return D.Rectangle.Intersect(bounds,D.Rectangle.Union(previous,next));
+        }
+        protected override void OnMouseMove(F.MouseEventArgs e){
+            var dirty=MoveDamage(at,e.Location,ClientSize,started,window);
+            at=e.Location;
+            if(!dirty.IsEmpty)Invalidate(dirty);
+        }
         protected override void OnMouseUp(F.MouseEventArgs e){
             if(!started || e.Button!=F.MouseButtons.Left)return;
             at=e.Location;Capture=false;DialogResult=F.DialogResult.OK;
@@ -108,16 +125,36 @@ namespace QuickMenu {
             var rect=D.Rectangle.FromLTRB(Math.Min(start.X,end.X),Math.Min(start.Y,end.Y),Math.Max(start.X,end.X),Math.Max(start.Y,end.Y));
             return D.Rectangle.Intersect(rect,new D.Rectangle(D.Point.Empty,size));
         }
+        // Keep ImageLayout.None anchored to the desktop origin on partial repaints.
+        // Supplying just the clip to the framework can shift the source image.
+        internal static void PaintFrozen(D.Graphics g,D.Image image,D.Rectangle clip) {
+            g.DrawImage(image,clip,clip,D.GraphicsUnit.Pixel);
+        }
+        protected override void OnPaintBackground(F.PaintEventArgs e){
+            var image=BackgroundImage;
+            if(image==null || image.Size!=ClientSize){
+                // A display change can resize the overlay after capture.
+                // Retain the full image origin even for a partial expose.
+                var state=e.Graphics.Save();
+                try {
+                    e.Graphics.SetClip(e.ClipRectangle,D.Drawing2D.CombineMode.Intersect);
+                    using(var aligned=new F.PaintEventArgs(e.Graphics,ClientRectangle))
+                        base.OnPaintBackground(aligned);
+                } finally {e.Graphics.Restore(state);}
+                return;
+            }
+            PaintFrozen(e.Graphics,image,e.ClipRectangle);
+        }
         protected override void OnPaint(F.PaintEventArgs e){
             base.OnPaint(e);
             var g=e.Graphics;var target=Area(from,at,ClientSize);
-            using(var shade=new D.SolidBrush(D.Color.FromArgb(64,5,13,19)))g.FillRectangle(shade,ClientRectangle);
+            using(var shade=new D.SolidBrush(D.Color.FromArgb(64,5,13,19)))g.FillRectangle(shade,e.ClipRectangle);
             string instruction=window?"Click a window":started?target.Width+" × "+target.Height:"Drag to select";
             if(started && !window && target.Width>0 && target.Height>0) {
                 g.DrawImage(BackgroundImage,target,target,D.GraphicsUnit.Pixel);
                 using(var pen=new D.Pen(D.Color.FromArgb(91,226,255),2))g.DrawRectangle(pen,target);
             }
-            var label=new D.Rectangle(Math.Max(2,Math.Min(Width-225,at.X+16)),Math.Max(2,Math.Min(Height-40,at.Y+18)),220,33);
+            var label=HintBounds(at,ClientSize);
             using(var fill=new D.SolidBrush(D.Color.FromArgb(12,24,37)))g.FillRectangle(fill,label);
             F.TextRenderer.DrawText(g,instruction+"    ·    Esc to cancel",Font,label,D.Color.White,F.TextFormatFlags.HorizontalCenter|F.TextFormatFlags.VerticalCenter);
         }
