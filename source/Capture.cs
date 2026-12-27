@@ -246,7 +246,7 @@ namespace QuickMenu {
                 busy=false;
                 if(!closing && showWidget && widget!=null){widget.ShowActivated=false;try{widget.Show();}finally{widget.ShowActivated=true;}}
                 if(!closing && (restore || note!="")){
-                    Open();if(note!="")Home(note);
+                    Open(notice:note);
                 }
             }
         }

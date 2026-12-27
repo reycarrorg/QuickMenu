@@ -282,7 +282,7 @@ namespace QuickMenu {
             Left=fit.X/scale.M11;
             Top=fit.Y/scale.M22;
         }
-        internal void Open(bool prefs=false) {
+        internal void Open(bool prefs=false,string notice="") {
             if(pending!=null || busy){Activate();return;}
             if(!testing && !AppData.Isolated && mainMenu==null)recentTarget=FrameMonitor.Foreground(recentTarget);
             building=true;
@@ -299,7 +299,7 @@ namespace QuickMenu {
                     UpdateChrome();
                     if(widget!=null && widget.IsVisible){widget.UpdateChrome();RefreshWidget();}
                 }
-                if(prefs && compact==Compact.Full) Settings(); else Home();
+                if(prefs && compact==Compact.Full) Settings(); else Home(notice);
                 if(!IsVisible) Show();
                 Desktop.SetForegroundWindow(handle);Activate();Focus();
                 RestartTimeout();
