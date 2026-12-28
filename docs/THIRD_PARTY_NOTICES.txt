@@ -1,0 +1,13 @@
+QuickMenu 2.4.5
+Copyright 2026 reycarrorg.
+
+The optional QuickMenu-FPS.exe companion uses the NVIDIA FrameView SDK
+to read frame rates for the pinned Metrics panel. This software contains
+source code provided by NVIDIA Corporation. NVIDIA components are subject
+to the NVIDIA SDK agreement and FrameView supplement in FrameView-EULA.txt.
+FrameView-NOTICES.txt contains the accompanying third-party notices for
+PresentMon and MinHook. This package does not install or bundle the
+FrameView service, runtime DLL, SDK headers or developer tools.
+
+Product names, application icons and trademarks belong to their respective
+owners. Their appearance in QuickMenu does not imply endorsement.
