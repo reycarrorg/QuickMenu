@@ -27,7 +27,30 @@ namespace QuickMenu {
                 Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},true);
             }
         }
-        static void Publish(string path,Action<StreamWriter> write,bool createOnly) {
+        internal static void ReplaceUnchanged(string path,string[] values,byte[] expected) {
+            if(expected==null)throw new IOException("No saved appearance to replace.");
+            lock(publishLock) {
+                Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},false,delegate {
+                    if(!File.ReadAllBytes(path).SequenceEqual(expected))
+                        throw new IOException("Saved appearance changed.");
+                });
+            }
+        }
+        internal static void ReplaceRowsUnchanged(string path,Action<StreamWriter> write,string[] expected) {
+            if(expected==null)throw new IOException("No saved shortcuts to replace.");
+            lock(publishLock) {
+                Publish(path,write,false,delegate {
+                    try {
+                        if(!File.ReadLines(path,new System.Text.UTF8Encoding(false,true))
+                            .SequenceEqual(expected,StringComparer.Ordinal))
+                            throw new IOException("Shortcuts changed. Reload your list before saving.");
+                    } catch(System.Text.DecoderFallbackException ex) {
+                        throw new IOException("Cannot read the changed shortcut list.",ex);
+                    }
+                });
+            }
+        }
+        static void Publish(string path,Action<StreamWriter> write,bool createOnly,Action verifyExisting=null) {
             string dir=Path.GetDirectoryName(path);
             Directory.CreateDirectory(dir);
             string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
@@ -37,9 +60,12 @@ namespace QuickMenu {
                     created=true;
                     using(var writer=new StreamWriter(stream)) {write(writer);writer.Flush();stream.Flush(true);}
                 }
-                // If preferences appeared since a missing-file read, Move
-                // must fail instead of overwriting the newly restored file.
-                if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
+                // Recheck only after the staged file has been flushed and closed.
+                // A vanished destination must fail a checked replace, never become a first save.
+                if(verifyExisting!=null){
+                    verifyExisting();
+                    File.Replace(temporary,path,null);
+                } else if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
                 else File.Move(temporary,path);
             } finally {
                 if(created)try {File.Delete(temporary);}catch {}
@@ -187,11 +213,18 @@ namespace QuickMenu {
         Button retryAppearance;
         void AddAppearanceRetry(Action retry) {
             retryAppearance=Command("Appearance not saved. Retry",retry,true);
-            retryAppearance.ToolTip=appearanceMissing?
-                "If a settings file appeared after launch, restart to load it. Unsaved changes will be lost.":
-                "Try saving your current colors and opacity again.";
+            // Commands normally suppress tooltips. This one explains how to recover a changed file.
+            ToolTipService.SetIsEnabled(retryAppearance,true);
+            UpdateAppearanceRetryHelp();
             retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             Single(retryAppearance);
+        }
+        void UpdateAppearanceRetryHelp() {
+            string help=appearanceMissing?
+                "If a settings file appeared after launch, restart Quick Menu to load it. Unsaved edits will be lost.":
+                "Try saving again. If the file changed or was deleted, restart Quick Menu to reload. Unsaved edits will be lost.";
+            retryAppearance.ToolTip=help;
+            AutomationProperties.SetHelpText(retryAppearance,help);
         }
         void SaveAppearanceTo(string path) {
             if(appearanceReadBlocked)return;
@@ -200,7 +233,9 @@ namespace QuickMenu {
                 if(appearanceMissing) {
                     PreferencesFile.WriteNew(path,values);
                     appearanceMissing=false;
-                } else PreferencesFile.WriteAtomic(path,values);
+                } else PreferencesFile.ReplaceUnchanged(path,values,appearanceSnapshot);
+                // StreamWriter writes UTF-8 without a BOM and ends each line.
+                appearanceSnapshot=System.Text.Encoding.UTF8.GetBytes(String.Join(Environment.NewLine,values)+Environment.NewLine);
                 appearanceUnsaved=false;
             } catch(IOException) { appearanceUnsaved=true; }
               catch(UnauthorizedAccessException) { appearanceUnsaved=true; }
@@ -208,6 +243,7 @@ namespace QuickMenu {
             // A blocked save may finish after leaving Preferences. Keep the
             // failure visible on the next visit until a full retry succeeds.
             if(!onPreferences || retryAppearance==null)return;
+            if(appearanceUnsaved)UpdateAppearanceRetryHelp();
             var next=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             if(retryAppearance.Visibility==next)return;
             if(!appearanceUnsaved && retryAppearance.IsKeyboardFocusWithin && opacitySlider!=null)

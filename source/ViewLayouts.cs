@@ -108,15 +108,9 @@ namespace QuickMenu {
                         if((more.Length!=12 && more.Length!=15) ||
                             !new HashSet<int>(Enumerable.Range(LauncherStart,more.Length)).SetEquals(more))return null;
                     }else if(builtInActions.Any(a=>!more.Contains(LauncherId(a.Target))))return null;
-                    // Custom shortcuts are committed independently. Reconcile only
-                    // added or removed IDs, keeping every other tile in place.
+                    // Reconcile independently saved custom shortcuts and retired launchers
+                    // (including Screenshots, 15) without moving the surviving tiles.
                     tab.MoreOrder=more.Where(n=>n<=PrimaryTile || available.Contains(n)).Concat(available.Except(more)).ToArray();
-                    // The old drawer always included the retired folder launcher (15).
-                    // Migrate built-ins only once. Keep user shortcuts, sections and large cards.
-                    if(more.Contains(15)){
-                        tab.Pins=tab.Pins.Where(p=>(int)p>=100).ToArray();
-                        tab.Actions=tab.MoreOrder=new int[0];
-                    }
                 }
                 bool previousRight=false;
                 foreach(var card in tab.Added){

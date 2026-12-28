@@ -38,8 +38,15 @@ namespace QuickMenu {
             if(persist) {
                 if(ReadBlocked)throw new InvalidOperationException("Reload your shortcuts before changing them.");
                 try {
-                    if(missing)PreferencesFile.WriteNew(file,next.ToArray());
-                    else PreferencesFile.WriteAtomic(file,next.ToArray());
+                    // Hold the cooperating writer lock through staging and replacement.
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    using(var guard=new FileStream(file+".lock",FileMode.CreateNew,FileAccess.Write,
+                        FileShare.None,1,FileOptions.DeleteOnClose)){
+                        if(missing)PreferencesFile.WriteNew(file,next.ToArray());
+                        else PreferencesFile.ReplaceRowsUnchanged(file,writer=>{
+                            foreach(string row in next)writer.WriteLine(row);
+                        },files.ToArray());
+                    }
                 } catch(IOException) {ReadBlocked=true;throw;}
                   catch(UnauthorizedAccessException) {ReadBlocked=true;throw;}
                   catch(System.Security.SecurityException) {ReadBlocked=true;throw;}
@@ -125,7 +132,7 @@ namespace QuickMenu {
         void AppSettings(string note="",Client? focusApp=null) {
             Start(timed:false);Header("My apps",true);
             if(Catalog.ReadBlocked) {
-                Paragraph("Quick Menu could not read or save your shortcuts. Check apps.txt in the QuickMenu folder and try again. Your saved list is unchanged.",Rose);
+                Paragraph("Quick Menu could not read or save your shortcuts. The list may have changed. Check apps.txt in the QuickMenu folder, then reload shortcuts.",Rose);
                 Single(Command("Reload shortcuts",delegate {
                     if(!CanEditApps())return;
                     Catalog.Load();RefreshApps();AppSettings();

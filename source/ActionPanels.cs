@@ -127,7 +127,8 @@ namespace QuickMenu {
         }
         void CloseThen(FrameworkElement element,Action change){
             int page=version;
-            if(element==null || !PanelMotion.Close(element,delegate{
+            // A queued fold unloads the motion host before its close callback can run.
+            if(outsideFoldQueued || element==null || !PanelMotion.Close(element,delegate{
                 if(page==version && CanChangeLayout())change();
             }))change();
         }
@@ -182,13 +183,13 @@ namespace QuickMenu {
             button.Padding=new Thickness(iconOnly?0:5,0,0,0);
             return button;
         }
+        string[] inlineKeys=new string[0];
         FrameworkElement InlineMixer(){
             var content=new StackPanel();
             var header=Columns(0,-1);
             Place(header,0,Label("App volume",13,White,true));
             Place(header,1,WindowsSettingsLink(MixerPageUri));content.Children.Add(header);
-            var keys=bank==null?new string[0]:bank.Keys.Where(k=>k!="@")
-                .OrderByDescending(k=>bank.Rows[k].Active).Take(2).ToArray();
+            var keys=inlineKeys=bank==null?new string[0]:bank.InlineKeys;
             foreach(var key in keys){
                 var line=FaderLine(key,false);line.Height=46;content.Children.Add(line);
             }

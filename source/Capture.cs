@@ -38,7 +38,10 @@ namespace QuickMenu {
             if(copy){Copy=!Copy;if(!Copy)Save=true;}
             else {Save=!Save;if(!Save)Copy=true;}
         }
-        internal bool TryStore(string folder,bool copy,bool save){
+        internal bool TryChangeFolder(string folder){
+            return TryStore(folder,Copy,Save);
+        }
+        bool TryStore(string folder,bool copy,bool save){
             if(Blocked || (!copy && !save))return false;
             var values=new[]{folder,copy?"1":"0",save?"1":"0"};
             // Publish before changing the live destinations. Never silently enable
@@ -216,7 +219,7 @@ namespace QuickMenu {
             string status="";
             try {
                 string folder=ChooseShotFolder(handle,true);
-                if(folder!=null)status=shots.TryStore(folder,shots.Copy,true)?"Save folder updated":"Couldn't save. Folder unchanged.";
+                if(folder!=null)status=shots.TryChangeFolder(folder)?"Save folder updated":"Couldn't save. Folder unchanged.";
             }finally{busy=false;Activate();Home(status);}
         }
         sealed class ParentWindow:F.IWin32Window {

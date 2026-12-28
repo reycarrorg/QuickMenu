@@ -91,10 +91,16 @@ static class TrayHost {
                     palette.UpdateLayout();
                     Console.WriteLine("Dashboard size in DIPs "+palette.ActualWidth+" x "+palette.ActualHeight+", DWM Mica accepted "+Flag("mica"));
                     Check(palette.ActualHeight>100 && palette.ActualWidth>100,"The dashboard was laid out");
-                    if(error!=0)Check(!Registered(),"Registration failure leaves the tray available without claiming the key");
-                    SendMenu();Check(!palette.IsVisible,"Targeted WM_HOTKEY hides the dashboard");
-                    SendMenu();Check(palette.IsVisible && Flag("home"),"Targeted WM_HOTKEY reopens the dashboard");
-                    SendMenu();Check(!palette.IsVisible,"Dashboard hidden before tray actions");
+                    var bind=palette.GetType().GetMethod("Bind",Local);
+                    if(error==0) {
+                        SendMenu();Check(!palette.IsVisible,"Registered WM_HOTKEY hides the dashboard");
+                        SendMenu();Check(palette.IsVisible && Flag("home"),"Registered WM_HOTKEY reopens the dashboard");
+                        Check((bool)bind.Invoke(palette,new object[]{false}) && !Registered(),"Release disables the Menu key");
+                    } else Check(!Registered(),"Registration failure leaves the tray available without claiming the key");
+                    SendMenu();Check(palette.IsVisible && Flag("home"),"Inactive WM_HOTKEY cannot hide the dashboard");
+                    palette.GetType().GetMethod("Dismiss",Local).Invoke(palette,null);
+                    Check(!palette.IsVisible,"Dashboard hidden before tray actions");
+                    SendMenu();Check(!palette.IsVisible,"Inactive WM_HOTKEY cannot reopen the dashboard");
                     var menu=tray.ContextMenuStrip.Items;
                     menu[0].PerformClick();
                     Check(palette.IsVisible && Flag("home"),"Tray Open callback opens the dashboard");
@@ -123,6 +129,7 @@ static class TrayHost {
                         menu[1].PerformClick();
                         Check(palette.IsVisible && Flag("onPreferences"),"Tray Preferences callback opens settings");
                     }
+                    if(error==0)Check((bool)bind.Invoke(palette,new object[]{true}) && Registered(),"Re-enable the Menu key before Exit");
                     menu[3].PerformClick();
                 }catch(Exception ex){poll.Stop();ShutdownOnError(ex);}
             };

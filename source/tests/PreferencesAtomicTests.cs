@@ -20,6 +20,7 @@ internal static class PreferencesAtomicTests {
         try {
             // Demonstrate why writing directly is unsafe using synthetic data only.
             Directory.CreateDirectory(root);
+            AppData.UseTestFolder(root);
             File.WriteAllLines(path,new[]{"85","40","2"});
             Check(Failed(()=>{using(var writer=new StreamWriter(path,false))SimulateInterrupt(writer);}),"baseline interrupted write throws");
             Check(File.ReadAllLines(path).SequenceEqual(new[]{"55"}),"baseline truncates last valid settings");
@@ -48,7 +49,10 @@ internal static class PreferencesAtomicTests {
             Check(complete.Length==3 && complete.Distinct().Count()==1,"concurrent saves publish a single complete snapshot");
             Check(Directory.GetFiles(root).Length==1,"concurrent saves leave no temporary files");
             var app=new Palette(true);
-            try { app.TestAppearanceRetry(path);app.TestSavedAppearance(path); }
+            try {
+                Check(AppData.Isolated && !app.IsVisible && !app.Registered,"isolated hidden palette has no Menu hotkey");
+                app.TestAppearanceRetry(path);app.TestSavedAppearance(path);
+            }
             finally { app.Quit(); }
             Console.WriteLine("Passed "+count+" checks");return 0;
         } catch(Exception e) {Console.Error.WriteLine(e);return 1;}
@@ -85,16 +89,26 @@ namespace QuickMenu {
             File.Delete(path);
             LoadStyleFrom(path);
             check(appearanceMissing && !appearanceReadBlocked,"first launch can save");
+            AddAppearanceRetry(delegate {SaveAppearanceTo(path);});
             File.WriteAllText(path,"85");
             SaveAppearanceTo(path);
             check(appearanceUnsaved && File.ReadAllText(path)=="85","restored file wins first-save race");
+            check(System.Windows.Automation.AutomationProperties.GetHelpText(retryAppearance).Contains("appeared"),
+                "first-save conflict explains how to load an intervening file");
             File.Delete(path);
             SaveAppearanceTo(path);
             check(!appearanceUnsaved && !appearanceMissing && File.ReadAllLines(path).Length==3,"first save retries successfully");
+            File.Delete(path);
+            SaveAppearanceTo(path);
+            check(appearanceUnsaved && !File.Exists(path) &&
+                System.Windows.Automation.AutomationProperties.GetHelpText(retryAppearance).Contains("deleted"),
+                "after first save, a deletion gets the current recovery guidance");
         }
         internal void TestAppearanceRetry(string path) {
             if(!testing)throw new InvalidOperationException();
             Action<bool,string> check=PreferencesAtomicTests.Check;
+            File.WriteAllLines(path,new[]{"90","60","1"});
+            LoadStyleFrom(path);
             var original=File.ReadAllBytes(path);
             onPreferences=true;
             Appearance();
@@ -115,6 +129,24 @@ namespace QuickMenu {
             retryAppearance.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             check(retryAppearance.Visibility==System.Windows.Visibility.Collapsed,"successful retry clears warning");
             check(File.ReadAllLines(path).SequenceEqual(new[]{"75","45",styleIndex.ToString()}),"retry saves latest appearance");
+            ApplyOpacity(70,false);
+            SaveAppearanceTo(path);
+            check(!appearanceUnsaved && File.ReadAllLines(path)[0]=="70","own save advances the snapshot");
+            using(var blocked=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)) {
+                ApplyOpacity(65,false);SaveAppearanceTo(path);
+                check(appearanceUnsaved,"save blocked before restore");
+            }
+            File.WriteAllLines(path,new[]{"55","75","2"});
+            var restored=File.ReadAllBytes(path);
+            retryAppearance.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            check(appearanceUnsaved && File.ReadAllBytes(path).SequenceEqual(restored),"retry protects an externally restored file");
+            string help=System.Windows.Automation.AutomationProperties.GetHelpText(retryAppearance);
+            check(System.Windows.Controls.ToolTipService.GetIsEnabled(retryAppearance) &&
+                help==(string)retryAppearance.ToolTip && help.Contains("restart") && help.Contains("lost"),
+                "pointer and screen reader explain recovery and loss of unsaved edits");
+            File.Delete(path);
+            SaveAppearanceTo(path);
+            check(appearanceUnsaved && !File.Exists(path),"save respects an external deletion");
         }
     }
 }

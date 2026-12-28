@@ -59,7 +59,7 @@ namespace QuickMenu {
                     return;
                 }
                 next=new Audio.Bank(id,inspect);
-                if(miniMix && (bank==null || !next.Keys.SequenceEqual(bank.Keys))){
+                if(miniMix && next.NeedsInlineRebuild(bank,inlineKeys,EditingFader())){
                     next.Dispose();next=null;Home();return;
                 }
                 if(showMixer && (bank==null || mixerAvailable!=true || !next.Keys.SequenceEqual(bank.Keys))) {
@@ -85,6 +85,10 @@ namespace QuickMenu {
                     }
                 }
             }
+        }
+        bool EditingFader() {
+            return InputManager.Current.MostRecentInputDevice is KeyboardDevice &&
+                faders.Values.Any(f=>f.Slider.IsKeyboardFocusWithin || f.Mute.IsKeyboardFocusWithin);
         }
         void UpdateFaders() {
             if(bank==null)return;

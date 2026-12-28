@@ -1,5 +1,6 @@
 // Read-only smoke test. It never changes the default output, mute state, or volume.
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using QuickMenu;
 
@@ -31,6 +32,21 @@ internal static class AudioRefreshTests {
     public static int Main(){
         using(var examples=new Audio.Bank(new Audio.Level{Key="@"}))
             Require(!examples.RefreshMaster(),"Preview must keep its sample data.");
+        using(var apps=new Audio.Bank(new Audio.Level{Key="@",Active=true},
+            new Audio.Level{Key="c",Name="C"},new Audio.Level{Key="b",Name="B",Active=true},
+            new Audio.Level{Key="a",Name="A",Active=true})){
+            var all=apps.Keys;
+            var rendered=apps.InlineKeys;
+            Require(rendered.SequenceEqual(new[]{"a","b"}),"Inline order or master exclusion failed.");
+            apps.Rows["a"].Active=false;
+            apps.Rows["c"].Active=true;
+            Require(apps.Keys.SequenceEqual(all),"Session keys must stay fixed in this case.");
+            Require(apps.InlineKeys.SequenceEqual(new[]{"b","c"}) && !apps.InlineKeys.SequenceEqual(rendered),
+                "Newly playing app must displace the idle app on refresh.");
+            apps.Rows["b"].Percent=35;
+            Require(apps.InlineKeys.SequenceEqual(new[]{"b","c"}),"Volume alone must not reorder apps.");
+        }
+        Console.WriteLine("PASS inline mixer activity change with unchanged sessions");
         string id=Audio.Current(0);
         if(String.IsNullOrEmpty(id)){Console.WriteLine("SKIP no default output");return 0;}
         if(Environment.GetEnvironmentVariable("QM_TEST_AUDIO_SESSIONS")=="1"){
