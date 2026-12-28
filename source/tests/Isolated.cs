@@ -8,18 +8,6 @@ internal static class QuickMenuRegression {
         if(!ok)throw new Exception(name);
         Console.WriteLine("PASS "+name);
     }
-    static void MixerSelection(){
-        using(var bank=new Audio.Bank(new Audio.Level{Key="@",Active=true},
-            new Audio.Level{Key="c",Name="C"},new Audio.Level{Key="b",Name="B",Active=true},
-            new Audio.Level{Key="a",Name="A",Active=true})){
-            var keys=bank.Keys;
-            Check(bank.InlineKeys.SequenceEqual(new[]{"a","b"}),"Active apps lead the two mixer slots");
-            bank.Rows["a"].Active=false;
-            bank.Rows["c"].Active=true;
-            Check(bank.Keys.SequenceEqual(keys) && bank.InlineKeys.SequenceEqual(new[]{"b","c"}),
-                "Mixer changes with activity and fixed session IDs");
-        }
-    }
     static void Appearance(){
         string path=Path.Combine(Path.GetTempPath(),"q-review-"+Guid.NewGuid().ToString("N")+".txt");
         try {
@@ -38,6 +26,7 @@ internal static class QuickMenuRegression {
     [STAThread] public static int Main(string[] args){
         if(args.Length!=1)return 64;
         try {
+            if(args[0]=="preferences")return PreferencesAtomicTests.Main();
             if(args[0]=="shots")return ShotTests.Main();
             if(args[0]=="catalog"){CatalogStaleTests.Main();return 0;}
             if(args[0]!="logic")return 64;
@@ -45,7 +34,8 @@ internal static class QuickMenuRegression {
             LayoutMigrationTests.Main();
             Palette.CheckPinReadings();
             Console.WriteLine("PASS Ambiguous pin readings and distinct keys");
-            MixerSelection();
+            InlineMixerTests.Run();
+            FrameMonitorTests.Run();
             Appearance();
             return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

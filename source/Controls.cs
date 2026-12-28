@@ -213,11 +213,18 @@ namespace QuickMenu {
         Button retryAppearance;
         void AddAppearanceRetry(Action retry) {
             retryAppearance=Command("Appearance not saved. Retry",retry,true);
-            retryAppearance.ToolTip=appearanceMissing?
-                "If a settings file appeared after launch, restart to load it. Unsaved changes will be lost.":
-                "Try saving again. If the file changed outside Quick Menu, restart to load it and discard unsaved changes.";
+            // Commands normally suppress tooltips. This one explains how to recover a changed file.
+            ToolTipService.SetIsEnabled(retryAppearance,true);
+            UpdateAppearanceRetryHelp();
             retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             Single(retryAppearance);
+        }
+        void UpdateAppearanceRetryHelp() {
+            string help=appearanceMissing?
+                "If a settings file appeared after launch, restart Quick Menu to load it. Unsaved edits will be lost.":
+                "Try saving again. If the file changed or was deleted, restart Quick Menu to reload. Unsaved edits will be lost.";
+            retryAppearance.ToolTip=help;
+            AutomationProperties.SetHelpText(retryAppearance,help);
         }
         void SaveAppearanceTo(string path) {
             if(appearanceReadBlocked)return;
@@ -236,6 +243,7 @@ namespace QuickMenu {
             // A blocked save may finish after leaving Preferences. Keep the
             // failure visible on the next visit until a full retry succeeds.
             if(!onPreferences || retryAppearance==null)return;
+            if(appearanceUnsaved)UpdateAppearanceRetryHelp();
             var next=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             if(retryAppearance.Visibility==next)return;
             if(!appearanceUnsaved && retryAppearance.IsKeyboardFocusWithin && opacitySlider!=null)

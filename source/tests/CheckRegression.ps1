@@ -23,7 +23,7 @@ $source = Split-Path -Parent $PSScriptRoot
 $files = @(Get-ChildItem -LiteralPath $source -File -Filter '*.cs' |
     Sort-Object FullName | Select-Object -ExpandProperty FullName)
 # Keep hardware and tray suites out of this executable.
-foreach ($name in 'Isolated','CatalogStaleTests','LayoutMigrationTests','PinReadingTests','ShotTests') {
+foreach ($name in 'Isolated','CatalogStaleTests','LayoutMigrationTests','PinReadingTests','InlineMixerTests','FrameMonitorTests','ShotTests','PreferencesAtomicTests') {
     $files += Join-Path $PSScriptRoot "$name.cs"
 }
 
@@ -63,10 +63,10 @@ $options = @('/nologo','/platform:x64','/target:exe','/codepage:65001','/utf8out
 try {
     Invoke-RegressionStage 'compile' $compiler $options
     if (-not [IO.File]::Exists($output)) { throw 'The compiler produced no test executable.' }
-    foreach ($suite in 'logic','shots','catalog') {
+    foreach ($suite in 'logic','shots','catalog','preferences') {
         Invoke-RegressionStage $suite $output $suite
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
-Write-Host 'Passed QuickMenu logic, screenshot and catalog checks.'
+Write-Host 'Passed QuickMenu logic, screenshot, catalog and preference checks.'

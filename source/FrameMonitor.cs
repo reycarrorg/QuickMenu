@@ -15,18 +15,41 @@ namespace QuickMenu {
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint id);
         static readonly uint self=CurrentId();
         static uint CurrentId(){using(var p=Process.GetCurrentProcess())return (uint)p.Id;}
+        internal static uint SelectTarget(uint last,uint id,uint menu,bool shellOrMissing){
+            if(shellOrMissing)return 0;
+            return id==menu?last:id;
+        }
         internal static uint Foreground(uint last){
             var window=GetForegroundWindow();
-            if(window==IntPtr.Zero || window==GetShellWindow())return 0;
-            uint id;
-            GetWindowThreadProcessId(window,out id);
-            return id==self?last:id;
+            bool shellOrMissing=window==IntPtr.Zero || window==GetShellWindow();
+            uint id=0;
+            if(!shellOrMissing)GetWindowThreadProcessId(window,out id);
+            return SelectTarget(last,id,self,shellOrMissing);
         }
         internal static int Parse(string line){
             double value;
             return line!=null && line.StartsWith("FPS ",StringComparison.Ordinal) &&
                 double.TryParse(line.Substring(4),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value) &&
                 value>0 && value<=9999?Math.Max(1,(int)Math.Round(value,MidpointRounding.AwayFromZero)):-1;
+        }
+        // Keep a sample and its age tied to one PID. A null reply ends this collector session.
+        internal struct Reading {
+            internal readonly uint Target;
+            internal readonly int Fps;
+            readonly long sampledAt;
+            internal Reading(uint target):this(target,-1,0){}
+            Reading(uint target,int fps,long now){Target=target;Fps=fps;sampledAt=now;}
+            internal Reading Select(uint current){
+                return current!=0 && current==Target?this:new Reading(current);
+            }
+            internal Reading? Reply(uint current,string line,long now){
+                if(line==null || line.StartsWith("ERROR ",StringComparison.Ordinal))return null;
+                // A response for the previous app must never follow focus to the new app.
+                if(current!=Target || current==0)return new Reading(current);
+                int fps=Parse(line);
+                if(fps>0)return new Reading(current,fps,now);
+                return now-sampledAt<1800?this:new Reading(current);
+            }
         }
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly Action<int> publish;
@@ -38,9 +61,8 @@ namespace QuickMenu {
             string folder=AppDomain.CurrentDomain.BaseDirectory;
             string exe=Path.Combine(folder,"QuickMenu-FPS.exe");
             if(!File.Exists(exe))return;
-            uint target=initial;
-            int displayed=-1;
-            var freshness=new Stopwatch();
+            var reading=new Reading(initial);
+            var clock=Stopwatch.StartNew();
             var token=stop.Token;
             while(!token.IsCancellationRequested){
                 using(var child=new Process()){
@@ -49,11 +71,10 @@ namespace QuickMenu {
                         child.StartInfo=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,
                             WorkingDirectory=folder,RedirectStandardInput=true,RedirectStandardOutput=true};
                         while(!token.IsCancellationRequested){
-                            uint id=Foreground(target);
-                            if(id!=target || id==0){
-                                if(displayed!=-1){displayed=-1;publish(-1);}
-                                target=id;freshness.Reset();
-                            }
+                            uint id=Foreground(reading.Target);
+                            var selected=reading.Select(id);
+                            if(selected.Fps!=reading.Fps)publish(selected.Fps);
+                            reading=selected;
                             if(id==0){if(token.WaitHandle.WaitOne(300))break;continue;}
                             if(!launched){
                                 launched=child.Start();
@@ -64,16 +85,10 @@ namespace QuickMenu {
                             child.StandardInput.Flush();
                             var read=child.StandardOutput.ReadLineAsync();
                             if(!read.Wait(3000,token))break;
-                            string line=read.Result;
-                            if(line==null || line.StartsWith("ERROR ",StringComparison.Ordinal))break;
-                            int fps=Parse(line);
-                            if(fps>0)freshness.Restart();
-                            if(fps<0 && freshness.IsRunning && freshness.ElapsedMilliseconds<1800)fps=displayed;
-                            // If Quick Menu takes focus before the next poll, keep the
-                            // latest observed app (or no app), never the stale request PID.
-                            uint current=Foreground(id);
-                            if(current!=id){target=current;freshness.Reset();fps=-1;}
-                            if(fps!=displayed && !token.IsCancellationRequested){publish(fps);displayed=fps;}
+                            var reply=reading.Reply(Foreground(id),read.Result,clock.ElapsedMilliseconds);
+                            if(!reply.HasValue)break;
+                            if(reply.Value.Fps!=reading.Fps && !token.IsCancellationRequested)publish(reply.Value.Fps);
+                            reading=reply.Value;
                             if(token.WaitHandle.WaitOne(300))break;
                         }
                     }catch(OperationCanceledException){return;}
@@ -89,7 +104,7 @@ namespace QuickMenu {
                     }
                 }
                 if(token.IsCancellationRequested)break;
-                freshness.Reset();displayed=-1;publish(-1);
+                reading=new Reading(reading.Target);publish(-1);
                 if(token.WaitHandle.WaitOne(10000))break;
             }
         }

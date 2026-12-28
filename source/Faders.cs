@@ -59,12 +59,7 @@ namespace QuickMenu {
                     return;
                 }
                 next=new Audio.Bank(id,inspect);
-                // Activity can change the two visible apps without adding or removing sessions.
-                // Compare with the rendered keys so keyboard edits can defer a reorder across ticks.
-                if(miniMix && (bank==null || !next.Keys.SequenceEqual(bank.Keys) ||
-                    (!next.InlineKeys.SequenceEqual(inlineKeys) &&
-                     !(InputManager.Current.MostRecentInputDevice is KeyboardDevice &&
-                       faders.Values.Any(f=>f.Slider.IsKeyboardFocusWithin || f.Mute.IsKeyboardFocusWithin))))){
+                if(miniMix && next.NeedsInlineRebuild(bank,inlineKeys,EditingFader())){
                     next.Dispose();next=null;Home();return;
                 }
                 if(showMixer && (bank==null || mixerAvailable!=true || !next.Keys.SequenceEqual(bank.Keys))) {
@@ -90,6 +85,10 @@ namespace QuickMenu {
                     }
                 }
             }
+        }
+        bool EditingFader() {
+            return InputManager.Current.MostRecentInputDevice is KeyboardDevice &&
+                faders.Values.Any(f=>f.Slider.IsKeyboardFocusWithin || f.Mute.IsKeyboardFocusWithin);
         }
         void UpdateFaders() {
             if(bank==null)return;

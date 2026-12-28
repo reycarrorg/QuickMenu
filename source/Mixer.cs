@@ -83,8 +83,16 @@ namespace QuickMenu {
             internal readonly Dictionary<string,Level> Rows=new Dictionary<string,Level>(StringComparer.OrdinalIgnoreCase);
             readonly List<object> owned=new List<object>();
             internal string[] Keys {get {return Rows.Keys.OrderBy(k=>k=="@"?"":Rows[k].Name,StringComparer.OrdinalIgnoreCase).ThenBy(k=>k).ToArray();}}
-            internal string[] InlineKeys {
-                get {return Keys.Where(k=>k!="@").OrderByDescending(k=>Rows[k].Active).Take(2).ToArray();}
+            IEnumerable<string> SelectInlineKeys(string[] keys) {
+                return keys.Where(k=>k!="@").OrderByDescending(k=>Rows[k].Active).Take(2);
+            }
+            internal string[] InlineKeys {get {return SelectInlineKeys(Keys).ToArray();}}
+            internal bool NeedsInlineRebuild(Bank previous,string[] rendered,bool keyboardEditing) {
+                if(previous==null)return true;
+                var keys=Keys;
+                if(!keys.SequenceEqual(previous.Keys))return true;
+                // A deferred tick replaces the bank but leaves the rendered pair in place.
+                return !keyboardEditing && !SelectInlineKeys(keys).SequenceEqual(rendered);
             }
             internal Bank(params Level[] examples) {
                 DeviceId="Test device";
