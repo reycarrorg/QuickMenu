@@ -95,6 +95,8 @@ namespace QuickMenu {
         internal void TestAppearanceRetry(string path) {
             if(!testing)throw new InvalidOperationException();
             Action<bool,string> check=PreferencesAtomicTests.Check;
+            File.WriteAllLines(path,new[]{"90","60","1"});
+            LoadStyleFrom(path);
             var original=File.ReadAllBytes(path);
             onPreferences=true;
             Appearance();
@@ -115,6 +117,20 @@ namespace QuickMenu {
             retryAppearance.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             check(retryAppearance.Visibility==System.Windows.Visibility.Collapsed,"successful retry clears warning");
             check(File.ReadAllLines(path).SequenceEqual(new[]{"75","45",styleIndex.ToString()}),"retry saves latest appearance");
+            ApplyOpacity(70,false);
+            SaveAppearanceTo(path);
+            check(!appearanceUnsaved && File.ReadAllLines(path)[0]=="70","own save advances the snapshot");
+            using(var blocked=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)) {
+                ApplyOpacity(65,false);SaveAppearanceTo(path);
+                check(appearanceUnsaved,"save blocked before restore");
+            }
+            File.WriteAllLines(path,new[]{"55","75","2"});
+            var restored=File.ReadAllBytes(path);
+            retryAppearance.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            check(appearanceUnsaved && File.ReadAllBytes(path).SequenceEqual(restored),"retry protects an externally restored file");
+            File.Delete(path);
+            SaveAppearanceTo(path);
+            check(appearanceUnsaved && !File.Exists(path),"save respects an external deletion");
         }
     }
 }

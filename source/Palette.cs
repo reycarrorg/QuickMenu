@@ -196,7 +196,8 @@ namespace QuickMenu {
         IntPtr WndProc(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled) {
             if(msg==0x312 && w.ToInt32()==0x524d) {
                 handled=true;
-                if(!busy) Run(Toggle);
+                // Ignore queued Menu messages after release, or when registration failed.
+                if(registered && !closing && !busy) Run(Toggle);
             }
             if(msg==0x7b) handled=true;
             return IntPtr.Zero;
@@ -263,13 +264,16 @@ namespace QuickMenu {
             boundsQueued=true;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
                 boundsQueued=false;
-                if(!IsVisible || closing || dragging || monitor==null || source.CompositionTarget==null)return;
-                var scale=source.CompositionTarget.TransformToDevice;
-                var origin=PointToScreen(new Point());
-                var fit=PaletteBounds.Clamp(monitor.WorkingArea,origin,ActualWidth*scale.M11,ActualHeight*scale.M22);
-                if(Math.Round(origin.X)!=fit.X)Left=fit.X/scale.M11;
-                if(Math.Round(origin.Y)!=fit.Y)Top=fit.Y/scale.M22;
+                ClampVisibleBounds();
             }));
+        }
+        void ClampVisibleBounds() {
+            if(!IsVisible || closing || dragging || monitor==null || source.CompositionTarget==null)return;
+            var scale=source.CompositionTarget.TransformToDevice;
+            var origin=PointToScreen(new Point());
+            var fit=PaletteBounds.Clamp(monitor.WorkingArea,origin,ActualWidth*scale.M11,ActualHeight*scale.M22);
+            if(Math.Round(origin.X)!=fit.X)Left=fit.X/scale.M11;
+            if(Math.Round(origin.Y)!=fit.Y)Top=fit.Y/scale.M22;
         }
         void Finish() {
             RestartTimeout();
@@ -313,6 +317,11 @@ namespace QuickMenu {
                 }
                 if(prefs && compact==Compact.Full) Settings(); else Home(notice);
                 if(!IsVisible) Show();
+                if(prefs && compact==Compact.Full && !testing) {
+                    // Fit the actual Preferences window before returning to the tray callback.
+                    UpdateLayout();
+                    ClampVisibleBounds();
+                }
                 Desktop.SetForegroundWindow(handle);Activate();Focus();
                 RestartTimeout();
             } finally { building=false; }

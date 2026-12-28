@@ -174,6 +174,7 @@ namespace QuickMenu {
         UIElement actionInput;
         Point? outsidePress;
         MouseButton outsideButton;
+        bool outsideFoldQueued;
         void TrackActionClicks(UIElement host){
             if(actionInput==host)return;
             outsidePress=null;
@@ -220,8 +221,12 @@ namespace QuickMenu {
             CheckOutsideDrag(sender,e);
             if(!outsidePress.HasValue)return;
             outsidePress=null;
-            // Queue before the button's navigation callback, but leave its mouse-up intact.
-            Dispatcher.BeginInvoke(new Action(FoldMore));
+            // Run the button's click before rebuilding the action list.
+            outsideFoldQueued=true;
+            Dispatcher.BeginInvoke(new Action(delegate{
+                outsideFoldQueued=false;
+                FoldMore();
+            }));
         }
         void LeaveActions(object sender,EventArgs e){
             outsidePress=null;

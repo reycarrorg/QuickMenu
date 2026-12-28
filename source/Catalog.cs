@@ -38,8 +38,23 @@ namespace QuickMenu {
             if(persist) {
                 if(ReadBlocked)throw new InvalidOperationException("Reload your shortcuts before changing them.");
                 try {
-                    if(missing)PreferencesFile.WriteNew(file,next.ToArray());
-                    else PreferencesFile.WriteAtomic(file,next.ToArray());
+                    // Compare the loaded rows before publishing. A restored or
+                    // independently edited list must survive a stale add or removal.
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    using(var guard=new FileStream(file+".lock",FileMode.CreateNew,FileAccess.Write,
+                        FileShare.None,1,FileOptions.DeleteOnClose)){
+                        if(missing)PreferencesFile.WriteNew(file,next.ToArray());
+                        else {
+                            try {
+                                if(!File.ReadLines(file,new System.Text.UTF8Encoding(false,true))
+                                    .SequenceEqual(files,StringComparer.Ordinal))
+                                    throw new IOException("Shortcuts changed. Reload your list before saving.");
+                            } catch(System.Text.DecoderFallbackException ex) {
+                                throw new IOException("Cannot read the changed shortcut list.",ex);
+                            }
+                            PreferencesFile.WriteAtomic(file,next.ToArray());
+                        }
+                    }
                 } catch(IOException) {ReadBlocked=true;throw;}
                   catch(UnauthorizedAccessException) {ReadBlocked=true;throw;}
                   catch(System.Security.SecurityException) {ReadBlocked=true;throw;}

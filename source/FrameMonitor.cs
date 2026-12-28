@@ -69,7 +69,10 @@ namespace QuickMenu {
                             int fps=Parse(line);
                             if(fps>0)freshness.Restart();
                             if(fps<0 && freshness.IsRunning && freshness.ElapsedMilliseconds<1800)fps=displayed;
-                            if(Foreground(id)!=id)fps=-1;
+                            // If Quick Menu takes focus before the next poll, keep the
+                            // latest observed app (or no app), never the stale request PID.
+                            uint current=Foreground(id);
+                            if(current!=id){target=current;freshness.Reset();fps=-1;}
                             if(fps!=displayed && !token.IsCancellationRequested){publish(fps);displayed=fps;}
                             if(token.WaitHandle.WaitOne(300))break;
                         }

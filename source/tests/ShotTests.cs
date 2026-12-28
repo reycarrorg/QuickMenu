@@ -34,6 +34,13 @@ internal static class ShotTests {
             var reloaded=new ShotOptions();
             reloaded.Load();
             Check(!reloaded.Blocked && reloaded.Copy && !reloaded.Save,"clipboard selection persists");
+            string selected=Path.Combine(root,"Selected");
+            Check(reloaded.TryChangeFolder(selected) && reloaded.Folder==selected && reloaded.Copy && !reloaded.Save,
+                "changing folders keeps clipboard only");
+            var changed=new ShotOptions();
+            changed.Load();
+            Check(!changed.Blocked && changed.Folder==selected && changed.Copy && !changed.Save,
+                "folder and clipboard-only choice survive restart");
             File.WriteAllLines(file,new[]{root,"wrong","0"});
             reloaded.Load();
             Check(reloaded.Blocked && !reloaded.TryToggle(true) && File.ReadAllLines(file)[1]=="wrong","invalid settings protected");

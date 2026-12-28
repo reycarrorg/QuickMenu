@@ -83,6 +83,9 @@ namespace QuickMenu {
             internal readonly Dictionary<string,Level> Rows=new Dictionary<string,Level>(StringComparer.OrdinalIgnoreCase);
             readonly List<object> owned=new List<object>();
             internal string[] Keys {get {return Rows.Keys.OrderBy(k=>k=="@"?"":Rows[k].Name,StringComparer.OrdinalIgnoreCase).ThenBy(k=>k).ToArray();}}
+            internal string[] InlineKeys {
+                get {return Keys.Where(k=>k!="@").OrderByDescending(k=>Rows[k].Active).Take(2).ToArray();}
+            }
             internal Bank(params Level[] examples) {
                 DeviceId="Test device";
                 foreach(var row in examples)Rows.Add(row.Key,row);

@@ -155,9 +155,17 @@ namespace QuickMenu {
         void RefreshPinRanking(){
             if(choosingApp && rankPinChoices!=null)rankPinChoices();
         }
+        static void ResolvePinReadings(List<PinCandidate> candidates){
+            // Distinct executables can share one aggregate process name.
+            // Keep the choices, but never assign that reading to multiple files.
+            foreach(var group in candidates.GroupBy(c=>c.Key,StringComparer.OrdinalIgnoreCase)){
+                if(!group.Skip(1).Any())continue;
+                foreach(var c in group)if(c.Suggested)c.Key=null;
+            }
+        }
         double PinShare(string key,int metric){
             Usage usage;
-            if(pinSample==null || !(pinSample.Load[metric]>0) || Double.IsInfinity(pinSample.Load[metric]) ||
+            if(key==null || pinSample==null || !(pinSample.Load[metric]>0) || Double.IsInfinity(pinSample.Load[metric]) ||
                (metric==2 && !pinSample.GpuShares) || !pinSample.Apps.TryGetValue(key,out usage))return -1;
             double n=usage.Share[metric];
             return n>=0 && !Double.IsInfinity(n)?n:-1;
@@ -210,6 +218,7 @@ namespace QuickMenu {
                 }
             }
             if(candidates.Count>0){
+                ResolvePinReadings(candidates);
                 var reason=Guidance("");
                 panel.Children.Add(reason);choices.Children.Add(list);
                 rankPinChoices=delegate{

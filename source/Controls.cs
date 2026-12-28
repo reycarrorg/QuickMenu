@@ -27,7 +27,13 @@ namespace QuickMenu {
                 Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},true);
             }
         }
-        static void Publish(string path,Action<StreamWriter> write,bool createOnly) {
+        internal static void ReplaceUnchanged(string path,string[] values,byte[] expected) {
+            if(expected==null)throw new IOException("No saved appearance to replace.");
+            lock(publishLock) {
+                Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},false,expected);
+            }
+        }
+        static void Publish(string path,Action<StreamWriter> write,bool createOnly,byte[] expected=null) {
             string dir=Path.GetDirectoryName(path);
             Directory.CreateDirectory(dir);
             string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
@@ -39,7 +45,11 @@ namespace QuickMenu {
                 }
                 // If preferences appeared since a missing-file read, Move
                 // must fail instead of overwriting the newly restored file.
-                if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
+                if(expected!=null){
+                    if(!File.ReadAllBytes(path).SequenceEqual(expected))
+                        throw new IOException("Saved appearance changed.");
+                    File.Replace(temporary,path,null);
+                } else if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
                 else File.Move(temporary,path);
             } finally {
                 if(created)try {File.Delete(temporary);}catch {}
@@ -189,7 +199,7 @@ namespace QuickMenu {
             retryAppearance=Command("Appearance not saved. Retry",retry,true);
             retryAppearance.ToolTip=appearanceMissing?
                 "If a settings file appeared after launch, restart to load it. Unsaved changes will be lost.":
-                "Try saving your current colors and opacity again.";
+                "Try saving again. If the file changed outside Quick Menu, restart to load it and discard unsaved changes.";
             retryAppearance.Visibility=appearanceUnsaved?Visibility.Visible:Visibility.Collapsed;
             Single(retryAppearance);
         }
@@ -200,7 +210,9 @@ namespace QuickMenu {
                 if(appearanceMissing) {
                     PreferencesFile.WriteNew(path,values);
                     appearanceMissing=false;
-                } else PreferencesFile.WriteAtomic(path,values);
+                } else PreferencesFile.ReplaceUnchanged(path,values,appearanceSnapshot);
+                // StreamWriter writes UTF-8 without a BOM and ends each line.
+                appearanceSnapshot=System.Text.Encoding.UTF8.GetBytes(String.Join(Environment.NewLine,values)+Environment.NewLine);
                 appearanceUnsaved=false;
             } catch(IOException) { appearanceUnsaved=true; }
               catch(UnauthorizedAccessException) { appearanceUnsaved=true; }

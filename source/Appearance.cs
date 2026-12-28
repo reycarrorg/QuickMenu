@@ -186,13 +186,23 @@ namespace QuickMenu {
         // A missing file is normal on first launch. Never write defaults over
         // settings we could not read. Accept older one- and two-line layouts.
         bool appearanceReadBlocked,appearanceMissing;
+        byte[] appearanceSnapshot;
         void LoadStyle() { LoadStyleFrom(PrefFile); }
         void LoadStyleFrom(string path) {
             appearanceReadBlocked=true;
             appearanceMissing=false;
+            appearanceSnapshot=null;
+            byte[] snapshot;
             string[] lines;
             try {
-                lines=File.ReadAllLines(path);
+                // Parse the exact bytes checked before a later save or retry.
+                snapshot=File.ReadAllBytes(path);
+                var parsed=new System.Collections.Generic.List<string>();
+                using(var reader=new StreamReader(new MemoryStream(snapshot))){
+                    string line;
+                    while((line=reader.ReadLine())!=null)parsed.Add(line);
+                }
+                lines=parsed.ToArray();
             } catch(FileNotFoundException) { appearanceMissing=true;appearanceReadBlocked=false;return; }
               catch(DirectoryNotFoundException) { appearanceMissing=true;appearanceReadBlocked=false;return; }
               catch(IOException) { return; }
@@ -208,6 +218,7 @@ namespace QuickMenu {
                 (lines.Length>2 && (!int.TryParse(lines[2],out theme) || theme<0 || theme>=Themes.GetLength(0))))
                 return;
 
+            appearanceSnapshot=snapshot;
             styleIndex=theme;
             ApplyOpacity(panel,false);
             ApplyButtonOpacity(buttons,false);
