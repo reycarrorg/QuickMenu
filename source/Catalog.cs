@@ -132,7 +132,7 @@ namespace QuickMenu {
         void AppSettings(string note="",Client? focusApp=null) {
             Start(timed:false);Header("My apps",true);
             if(Catalog.ReadBlocked) {
-                Paragraph("Quick Menu could not read or save your shortcuts. Check apps.txt in the QuickMenu folder and try again. Your saved list is unchanged.",Rose);
+                Paragraph("Quick Menu could not read or save your shortcuts. The list may have changed. Check apps.txt in the QuickMenu folder, then reload shortcuts.",Rose);
                 Single(Command("Reload shortcuts",delegate {
                     if(!CanEditApps())return;
                     Catalog.Load();RefreshApps();AppSettings();
