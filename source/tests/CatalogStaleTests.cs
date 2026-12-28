@@ -11,6 +11,32 @@ internal static class CatalogStaleTests {
     static bool Refused(Action apply){
         try{apply();return false;}catch(IOException){return true;}
     }
+    static void ChangeDuringWrite(string file,string original,string restored,string added){
+        string dir=Path.GetDirectoryName(file);
+        var expected=new[]{original};
+        File.WriteAllText(file,original);
+        // No timing dependency. Mutate the destination from inside the real staging writer.
+        byte[] replacement=System.Text.Encoding.UTF8.GetBytes(restored);
+        bool refused=Refused(()=>PreferencesFile.ReplaceRowsUnchanged(file,writer=>{
+            writer.WriteLine(original);
+            writer.Flush();
+            File.WriteAllBytes(file,replacement);
+            writer.WriteLine(added);
+        },expected));
+        Check(refused && File.ReadAllBytes(file).SequenceEqual(replacement) && Directory.GetFiles(dir).Length==1,
+            "A restore during staging survives and the temporary file is removed");
+
+        File.WriteAllText(file,original);
+        refused=Refused(()=>PreferencesFile.ReplaceRowsUnchanged(file,writer=>{
+            writer.WriteLine(original);
+            writer.Flush();
+            File.Delete(file);
+            writer.WriteLine(added);
+        },expected));
+        Check(refused && !Directory.GetFiles(dir).Any(),"A deletion during staging stays absent");
+        Check(Refused(()=>PreferencesFile.ReplaceRowsUnchanged(file,writer=>writer.WriteLine(added),expected)) &&
+            !Directory.GetFiles(dir).Any(),"Retry with the stale snapshot cannot recreate a deleted list");
+    }
     [STAThread] public static void Main(){
         string dir=Path.Combine(Path.GetTempPath(),"QuickMenuList-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -20,6 +46,7 @@ internal static class CatalogStaleTests {
                      c=@"C:\QuickMenuTest\Charlie.exe";
         try {
             AppData.UseTestFolder(dir);
+            ChangeDuringWrite(file,a,b,c);
             Catalog.Load();
             Check(!Catalog.ReadBlocked && !Catalog.Snapshot().Any() && !File.Exists(file),
                 "Missing list loads empty without creating a file");

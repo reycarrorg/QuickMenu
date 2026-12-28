@@ -1,0 +1,30 @@
+name: QuickMenu managed regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'source/*.cs'
+      - 'source/tests/*.cs'
+      - 'source/tests/CheckRegression.ps1'
+      - '.github/workflows/managed-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  managed:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out proposed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Compile and run isolated checks
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git rev-parse HEAD
+          .\source\tests\CheckRegression.ps1

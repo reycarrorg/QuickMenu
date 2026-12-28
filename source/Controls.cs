@@ -30,10 +30,27 @@ namespace QuickMenu {
         internal static void ReplaceUnchanged(string path,string[] values,byte[] expected) {
             if(expected==null)throw new IOException("No saved appearance to replace.");
             lock(publishLock) {
-                Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},false,expected);
+                Publish(path,writer=>{foreach(string value in values)writer.WriteLine(value);},false,delegate {
+                    if(!File.ReadAllBytes(path).SequenceEqual(expected))
+                        throw new IOException("Saved appearance changed.");
+                });
             }
         }
-        static void Publish(string path,Action<StreamWriter> write,bool createOnly,byte[] expected=null) {
+        internal static void ReplaceRowsUnchanged(string path,Action<StreamWriter> write,string[] expected) {
+            if(expected==null)throw new IOException("No saved shortcuts to replace.");
+            lock(publishLock) {
+                Publish(path,write,false,delegate {
+                    try {
+                        if(!File.ReadLines(path,new System.Text.UTF8Encoding(false,true))
+                            .SequenceEqual(expected,StringComparer.Ordinal))
+                            throw new IOException("Shortcuts changed. Reload your list before saving.");
+                    } catch(System.Text.DecoderFallbackException ex) {
+                        throw new IOException("Cannot read the changed shortcut list.",ex);
+                    }
+                });
+            }
+        }
+        static void Publish(string path,Action<StreamWriter> write,bool createOnly,Action verifyExisting=null) {
             string dir=Path.GetDirectoryName(path);
             Directory.CreateDirectory(dir);
             string temporary=Path.Combine(dir,Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".tmp");
@@ -43,11 +60,10 @@ namespace QuickMenu {
                     created=true;
                     using(var writer=new StreamWriter(stream)) {write(writer);writer.Flush();stream.Flush(true);}
                 }
-                // If preferences appeared since a missing-file read, Move
-                // must fail instead of overwriting the newly restored file.
-                if(expected!=null){
-                    if(!File.ReadAllBytes(path).SequenceEqual(expected))
-                        throw new IOException("Saved appearance changed.");
+                // Recheck only after the staged file has been flushed and closed.
+                // A vanished destination must fail a checked replace, never become a first save.
+                if(verifyExisting!=null){
+                    verifyExisting();
                     File.Replace(temporary,path,null);
                 } else if(!createOnly && File.Exists(path))File.Replace(temporary,path,null);
                 else File.Move(temporary,path);
