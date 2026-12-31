@@ -2,22 +2,80 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using D=System.Drawing;
 using F=System.Windows.Forms;
 
 namespace QuickMenu {
-    // The monitor work area, cursor and saved top-left are all in screen pixels.
+    // The monitor work area, cursor and saved top-left share the thread's native screen coordinates.
     internal static class PaletteBounds {
         internal const int Inset=10;
-        internal static Point Clamp(System.Drawing.Rectangle area,Point wanted,double width,double height) {
+        static int EdgeInset(int length) {return Math.Min(Inset,Math.Max(0,(length-1)/2));}
+        internal static D.Rectangle Usable(D.Rectangle area) {
+            return D.Rectangle.Inflate(area,-EdgeInset(area.Width),-EdgeInset(area.Height));
+        }
+        internal static double DipLimit(int pixels,double scale) {
+            double limit=pixels/scale;
+            return limit<1?limit:Math.Floor(limit);
+        }
+        internal static Point Clamp(D.Rectangle area,Point wanted,double width,double height) {
+            var usable=Usable(area);
             return new Point(
-                Math.Max(area.Left+Inset,Math.Min(area.Right-Inset-Math.Ceiling(width),Math.Round(wanted.X))),
-                Math.Max(area.Top+Inset,Math.Min(area.Bottom-Inset-Math.Ceiling(height),Math.Round(wanted.Y))));
+                Math.Max(usable.Left,Math.Min(usable.Right-Math.Ceiling(width),Math.Round(wanted.X))),
+                Math.Max(usable.Top,Math.Min(usable.Bottom-Math.Ceiling(height),Math.Round(wanted.Y))));
+        }
+    }
+
+    internal static class PaletteDisplay {
+        const uint NearestMonitor=2, NoSize=1, NoZOrder=4, NoActivate=16;
+        [StructLayout(LayoutKind.Sequential)]
+        struct Rect {
+            internal int Left,Top,Right,Bottom;
+            internal D.Rectangle Bounds {get{return D.Rectangle.FromLTRB(Left,Top,Right,Bottom);}}
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MonitorInfo {
+            internal int Size;
+            internal Rect Bounds,WorkArea;
+            internal uint Flags;
+        }
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(D.Point point,uint flags);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+
+        internal static IntPtr At(D.Point point) {return MonitorFromPoint(point,NearestMonitor);}
+        internal static IntPtr For(IntPtr hwnd) {return MonitorFromWindow(hwnd,NearestMonitor);}
+        internal static bool TryWindowBounds(IntPtr hwnd,out D.Rectangle bounds) {
+            Rect rect;
+            bool found=GetWindowRect(hwnd,out rect);
+            bounds=rect.Bounds;
+            return found;
+        }
+        internal static bool TryWorkArea(ref IntPtr monitor,D.Point fallback,out D.Rectangle area) {
+            if(TryWorkArea(monitor,out area))return true;
+            monitor=At(fallback);
+            return TryWorkArea(monitor,out area);
+        }
+        static bool TryWorkArea(IntPtr monitor,out D.Rectangle area) {
+            var info=new MonitorInfo{Size=Marshal.SizeOf(typeof(MonitorInfo))};
+            if(monitor==IntPtr.Zero || !GetMonitorInfo(monitor,ref info)) {
+                area=D.Rectangle.Empty;
+                return false;
+            }
+            area=info.WorkArea.Bounds;
+            return area.Width>0 && area.Height>0;
+        }
+        internal static void Move(IntPtr hwnd,Point fit) {
+            SetWindowPos(hwnd,IntPtr.Zero,(int)fit.X,(int)fit.Y,0,0,NoSize|NoZOrder|NoActivate);
         }
     }
 
@@ -54,8 +112,10 @@ namespace QuickMenu {
         List<MonitorInfo> expected,original;
         int version;
         string error;
-        F.Screen monitor;
-        System.Drawing.Point anchor;
+        IntPtr monitor;
+        D.Point anchor;
+        D.Rectangle measuredArea;
+        Matrix measuredScale;
         readonly bool testing;
         internal bool Registered {get{return registered;}}
         internal int MenuError {get;private set;}
@@ -98,11 +158,11 @@ namespace QuickMenu {
             handle=new WindowInteropHelper(this).EnsureHandle();
             source=HwndSource.FromHwnd(handle);
             if(!testing) {
+                source.AddHook(WndProc);
                 SizeChanged+=delegate {QueueBoundsCheck();};
                 IsVisibleChanged+=delegate {if(IsVisible)QueueBoundsCheck();};
             }
             if(!testing && compact==Compact.Full) {
-                source.AddHook(WndProc);
                 if(!AppData.Isolated || AppData.TestMenuKey)Bind(true);
                 Master.Initialize(HandleMaster);
                 if(!AppData.Isolated && Master.Read()!=Master.State.Legacy)
@@ -193,13 +253,15 @@ namespace QuickMenu {
             else if(!on && registered && Desktop.UnregisterHotKey(handle,0x524d)) registered=false;
             return on==registered;
         }
+        const int WmDisplayChange=0x007e,WmSettingChange=0x001a,WmDpiChanged=0x02e0;
         IntPtr WndProc(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled) {
-            if(msg==0x312 && w.ToInt32()==0x524d) {
+            if(msg==WmDisplayChange || msg==WmSettingChange || msg==WmDpiChanged)QueueBoundsCheck();
+            if(compact==Compact.Full && msg==0x312 && w.ToInt32()==0x524d) {
                 handled=true;
                 // Ignore queued Menu messages after release, or when registration failed.
                 if(registered && !closing && !busy) Run(Toggle);
             }
-            if(msg==0x7b) handled=true;
+            if(compact==Compact.Full && msg==0x7b) handled=true;
             return IntPtr.Zero;
         }
         void HandleMaster() {
@@ -237,7 +299,7 @@ namespace QuickMenu {
         void Start(bool first=false,bool timed=true) {
             CancelActionDrag();
             ClearPrompt();ClearDashboard();
-            live.Stop();pinButton=null;timerDot=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;
+            live.Stop();pinButton=null;timerDot=null;headerBack=null;askingQuit=false;onPreferences=false;opacityText=null;opacitySlider=null;
             buttonPercent=null;buttonSlider=null;retryAppearance=null;
             StopTimeout();timedPage=timed;
             version++;home=first;body.Children.Clear();
@@ -260,7 +322,7 @@ namespace QuickMenu {
         // Coalesce layout changes and leave the user's preferred anchor untouched.
         bool boundsQueued;
         void QueueBoundsCheck() {
-            if(boundsQueued || !IsVisible || closing || dragging || monitor==null || Dispatcher.HasShutdownStarted)return;
+            if(boundsQueued || !IsVisible || closing || dragging || Dispatcher.HasShutdownStarted)return;
             boundsQueued=true;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
                 boundsQueued=false;
@@ -268,12 +330,19 @@ namespace QuickMenu {
             }));
         }
         void ClampVisibleBounds() {
-            if(!IsVisible || closing || dragging || monitor==null || source.CompositionTarget==null)return;
+            if(!IsVisible || closing || dragging || source.CompositionTarget==null)return;
+            D.Rectangle bounds,area;
+            if(!PaletteDisplay.TryWindowBounds(handle,out bounds) || !PaletteDisplay.TryWorkArea(ref monitor,bounds.Location,out area))return;
             var scale=source.CompositionTarget.TransformToDevice;
-            var origin=PointToScreen(new Point());
-            var fit=PaletteBounds.Clamp(monitor.WorkingArea,origin,ActualWidth*scale.M11,ActualHeight*scale.M22);
-            if(Math.Round(origin.X)!=fit.X)Left=fit.X/scale.M11;
-            if(Math.Round(origin.Y)!=fit.Y)Top=fit.Y/scale.M22;
+            var fit=FitVisibleBounds(area,scale,bounds);
+            if(fit.X!=bounds.X || fit.Y!=bounds.Y)PaletteDisplay.Move(handle,fit);
+        }
+        Point FitVisibleBounds(D.Rectangle area,Matrix scale,D.Rectangle bounds) {
+            var origin=new Point(bounds.X,bounds.Y);
+            // A work area or scale change may make the current viewport too large.
+            // Refit its size before trying to move the old rectangle into the new area.
+            return area!=measuredArea || scale!=measuredScale?MeasurePlacement(area,scale,origin):
+                PaletteBounds.Clamp(area,origin,bounds.Width,bounds.Height);
         }
         void Finish() {
             RestartTimeout();
@@ -283,20 +352,42 @@ namespace QuickMenu {
             // A page swap can invalidate just the inner stack before the next WPF layout pass.
             body.InvalidateMeasure();
             surface.InvalidateMeasure();
-            if(monitor==null || testing) return;
+            if(testing) return;
             if(home && NeedsLiveRefresh)live.Start();
-            var a=monitor.WorkingArea;
+            D.Rectangle area;
+            if(source.CompositionTarget==null || !PaletteDisplay.TryWorkArea(ref monitor,parked??anchor,out area))return;
             var scale=source.CompositionTarget.TransformToDevice;
-            Width=Math.Min(PreferredWidth,Math.Max(1,Math.Floor((a.Width-2*PaletteBounds.Inset)/scale.M11)));
-            MaxHeight=Math.Max(1,Math.Floor((a.Height-2*PaletteBounds.Inset)/scale.M22));
-            viewport.MaxHeight=Math.Max(1,MaxHeight-VerticalInsets);
+            var fit=MeasurePlacement(area,scale);
+            if(IsVisible) {
+                D.Rectangle bounds;
+                if(!PaletteDisplay.TryWindowBounds(handle,out bounds) || fit.X!=bounds.X || fit.Y!=bounds.Y)
+                    PaletteDisplay.Move(handle,fit);
+            }
+            else {
+                Left=fit.X/scale.M11;
+                Top=fit.Y/scale.M22;
+            }
+        }
+        Point MeasurePlacement(D.Rectangle area,Matrix scale,Point? origin=null) {
+            measuredArea=area;
+            measuredScale=scale;
+            var usable=PaletteBounds.Usable(area);
+            Width=Math.Min(PreferredWidth,PaletteBounds.DipLimit(usable.Width,scale.M11));
+            MaxHeight=PaletteBounds.DipLimit(usable.Height,scale.M22);
+            viewport.MaxHeight=Math.Max(0,MaxHeight-VerticalInsets);
+            // A synchronous measure after replacing the page must refresh the
+            // scroll presenter and content grid, even when their limits match.
+            for(var visual=VisualTreeHelper.GetParent(body);visual!=null && visual!=surface;visual=VisualTreeHelper.GetParent(visual)) {
+                var element=visual as UIElement;
+                if(element!=null)element.InvalidateMeasure();
+            }
             viewport.InvalidateMeasure();
+            surface.Child.InvalidateMeasure();
+            surface.InvalidateMeasure();
             surface.Measure(new Size(Width,double.PositiveInfinity));
             double w=Width*scale.M11,h=surface.DesiredSize.Height*scale.M22;
             var wanted=parked.HasValue?new Point(parked.Value.X,parked.Value.Y):new Point(anchor.X-w/2,anchor.Y-65*scale.M22);
-            var fit=PaletteBounds.Clamp(a,wanted,w,h);
-            Left=fit.X/scale.M11;
-            Top=fit.Y/scale.M22;
+            return PaletteBounds.Clamp(area,origin??wanted,w,h);
         }
         internal void Open(bool prefs=false,string notice="") {
             if(pending!=null || busy){Activate();return;}
@@ -304,7 +395,8 @@ namespace QuickMenu {
             building=true;
             try {
                 if(!pinned && !IsVisible)parked=null;
-                anchor=F.Cursor.Position;monitor=F.Screen.FromPoint(parked??anchor);
+                anchor=F.Cursor.Position;
+                if(!testing)monitor=PaletteDisplay.At(parked??anchor);
                 if(mainMenu!=null) {
                     // A hidden widget can miss mirrored edits and reloads.
                     opacityPercent=mainMenu.opacityPercent;
@@ -322,7 +414,8 @@ namespace QuickMenu {
                     UpdateLayout();
                     ClampVisibleBounds();
                 }
-                Desktop.SetForegroundWindow(handle);Activate();Focus();
+                Desktop.SetForegroundWindow(handle);Activate();
+                if(prefs && compact==Compact.Full)FocusAfterPageChange(headerBack);else Focus();
                 RestartTimeout();
             } finally { building=false; }
         }
@@ -352,7 +445,7 @@ namespace QuickMenu {
             if(e.Key==Key.Escape && home && inlineMixer && HasControls){e.Handled=true;ToggleInlineMixer();return;}
             if(e.Key==Key.Escape && home && openPicker.HasValue){e.Handled=true;HidePicker();return;}
             if(e.Key==Key.Escape) { e.Handled=true;Dismiss();return; }
-            if(e.Key==Key.Back && !home && pending==null && !busy) {e.Handled=true;Home();return;}
+            if(e.Key==Key.Back && !home && pending==null && !busy) {e.Handled=true;GoBack();return;}
             if(home && compact==Compact.Full && !busy && pending==null) {
                 var mods=Keyboard.Modifiers;
                 bool cycle=e.Key==Key.Tab && (mods==ModifierKeys.Control || mods==(ModifierKeys.Control|ModifierKeys.Shift));
@@ -488,6 +581,9 @@ namespace QuickMenu {
             Footer("Changes revert after 15 seconds unless kept");Finish();
         }
         internal void Settings() {
+            double offset=onPreferences?viewport.VerticalOffset:0;
+            var focused=onPreferences && body.IsKeyboardFocusWithin?Keyboard.FocusedElement as DependencyObject:null;
+            string focusId=focused==null?null:AutomationProperties.GetAutomationId(focused);
             Start(timed:false);onPreferences=true;Header("Preferences",true);
             Appearance();
             bool? startup=null;try {startup=ExampleMode?false:Desktop.Startup;}catch{}
@@ -495,9 +591,38 @@ namespace QuickMenu {
                 startup.HasValue?(Action)(()=>{Desktop.Startup=!startup.Value;Settings();}):null,startup==true);
             var keyTile=(Tile("keyboard","Menu key",MenuStatus,
                 ()=>{if(!Bind(!registered) && registered)error="Windows could not release the Menu key."; Health(Master.Read());Settings();},registered));
+            AutomationProperties.SetAutomationId(startupTile,"start-with-windows");
+            AutomationProperties.SetAutomationId(keyTile,"menu-key");
             var voice=ExampleMode?"example-headset":DefaultId(2);var device=MixerOutputs().FirstOrDefault(o=>o.Id==voice);
             PreferenceRows(startupTile,keyTile,device==null?null:device.Detail);
             Footer("Shift + F10 opens the usual context menu");Finish();
+            if(offset>0)viewport.ScrollToVerticalOffset(offset);
+            if(!String.IsNullOrEmpty(focusId))FocusAfterPageChange(FindPreferenceControl(body,focusId)??headerBack);
+        }
+        static Control FindPreferenceControl(DependencyObject item,string id) {
+            var control=item as Control;
+            if(control!=null && AutomationProperties.GetAutomationId(control)==id)return control;
+            foreach(var child in LogicalTreeHelper.GetChildren(item).OfType<DependencyObject>()) {
+                var match=FindPreferenceControl(child,id);
+                if(match!=null)return match;
+            }
+            return null;
+        }
+        void OpenPreferences() {
+            Settings();
+            FocusAfterPageChange(headerBack);
+        }
+        void GoBack() {
+            bool fromPreferences=onPreferences;
+            Home();
+            if(fromPreferences)FocusAfterPageChange(footerPreferences);
+        }
+        void FocusAfterPageChange(Control target) {
+            if(testing || target==null)return;
+            int page=version;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
+                if(page==version && IsActive && IsVisible && target.Focus())target.BringIntoView();
+            }));
         }
         void Diagnostics() {
             Start(timed:false);Header("Check controls",true);Group("READ-ONLY CHECKS");
@@ -542,9 +667,12 @@ namespace QuickMenu {
                 original=before; expected=Displays.Plan(before,item);
                 layout.Preview();pending=layout;previewTime.Restart();
                 if(!Displays.Same(Displays.List(),expected,true))throw new Exception("Windows did not keep the selected layout.");
-                monitor=F.Screen.FromPoint(new System.Drawing.Point(0,0));var area=monitor.WorkingArea;
+                var primary=new D.Point();
+                monitor=PaletteDisplay.At(primary);
+                D.Rectangle area;
                 parked=null;
-                anchor=new System.Drawing.Point(area.Left+area.Width/2,area.Top+area.Height/2-60);
+                anchor=PaletteDisplay.TryWorkArea(ref monitor,primary,out area)?
+                    new D.Point(area.Left+area.Width/2,area.Top+area.Height/2-60):primary;
                 Start(timed:false);
                 var title=Label("Keep "+item.Label+" as main?",20,White,true); body.Children.Add(title);
                 title.MouseLeftButtonDown+=DragTitle;title.Cursor=Cursors.SizeAll;

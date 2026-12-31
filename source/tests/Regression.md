@@ -7,7 +7,7 @@ git rev-parse HEAD
 .\source\tests\CheckRegression.ps1
 ```
 
-The script compiles the production C# files and the named test sources with the regression entry point. It runs four test suites in separate child processes with their own temporary folders. A nonzero exit or timeout fails the check. The temporary executable and profiles are removed on exit.
+The script compiles the production C# files and the named test sources with the regression entry point. It runs five test suites in separate child processes with their own temporary folders. A nonzero exit or timeout fails the check. The temporary executable and profiles are removed on exit.
 
 | Suite | What to verify |
 | --- | --- |
@@ -15,5 +15,6 @@ The script compiles the production C# files and the named test sources with the 
 | shots | Folder changes preserve clipboard-only mode across reload. The image checks use generated pixels. |
 | preferences | The same tests as `CheckPreferences.ps1` use an isolated profile and a hidden WPF test palette. Check interrupted writes, failed saves, recoverable locks, stale retries and accessible recovery guidance. |
 | catalog | Restored, removed, unreadable or reordered shortcut files survive stale writes. A competing lock is preserved. A restore or deletion during staging is respected. Reload enables fresh edits. |
+| placement | Without showing a window, check fresh dashboard and appearance defaults, then open Preferences with the gear and use Back in Windows 11, Legacy and macOS styles. Compare the first measurement with final layout in stacked and short simulated work areas at 100–200% scale. Check the narrow color swatches, scroll to the final setting, retain the Section bar row after changing it and refit the page when the work area or scale changes. |
 
-This harness never starts the tray app, registers global keys or changes devices. It does not test the first visible preferences frame, focus and dismissal during folding, delayed Menu messages, live mixer reordering, or the FPS helper. Check those separately on the target desktop before merging. Record the tested commit and any unobserved behavior. Global hotkey registration error 5 is outside this change.
+This harness never starts the tray app, registers global keys or changes devices. Check the first visible frame, native mixed-scale placement and keyboard focus on the target desktop before merging. Open Preferences from the dashboard gear near the seam and from the tray on each available screen. Confirm the whole window stays inside the work area, the final setting scrolls into view, and Back returns focus to the dashboard gear. Where display changes can be tested, leave Preferences pinned open and confirm it stays usable after disconnecting a screen or resizing its work area. Record the tested commit and any unobserved behavior. Focus and dismissal during folding, delayed Menu messages, live mixer reordering, the FPS helper and global hotkey registration error 5 also need separate checks.

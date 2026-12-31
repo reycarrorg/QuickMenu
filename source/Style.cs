@@ -186,6 +186,7 @@ namespace QuickMenu {
             var b=ActionButton(Glyph(icon,White,16),title,a,Panel,Panel,iconOnly:true);
             b.Height=b.Width=32; b.ToolTip=title; return b;
         }
+        Button headerBack;
         void Header(string title,bool back=false) {
             var row=Columns(-1,28,0,32);row.Height=36;row.Margin=new Thickness(0,0,0,2);
             // Left and Right favor header controls while Down can still enter the page.
@@ -198,7 +199,8 @@ namespace QuickMenu {
             Place(drag,0,label);
             Place(drag,1,Glyph("grip",Dim,17));Place(row,2,drag);
             if(!back)SectionMenu(drag);
-            Place(row,3,back?Small("back","Back",()=>Home()):Small("close","Dismiss (Esc)",Dismiss));
+            headerBack=back?Small("back","Back",GoBack):null;
+            Place(row,3,headerBack??Small("close","Dismiss (Esc)",Dismiss));
             body.Children.Add(row);
         }
         static readonly string[] sectionIcons={"screen","bolt","activity","shortcut"};
@@ -338,7 +340,7 @@ namespace QuickMenu {
               </ControlTemplate>");
         Grid SectionFooter() {
             var row=Columns(28,0);
-            footerPreferences=Small("prefs","Preferences",Settings);
+            footerPreferences=Small("prefs","Preferences",OpenPreferences);
             footerPreferences.Width=footerPreferences.Height=28;
             footerPreferences.SetResourceReference(Control.FocusVisualStyleProperty,SystemParameters.FocusVisualStyleKey);
             AutomationProperties.SetHelpText(footerPreferences,"Open Preferences. Right-click to show or hide the section bar.");
