@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using QuickMenu;
@@ -24,7 +25,10 @@ internal static class PreferencesPlacementTests {
         AppData.UseTestFolder(Directory.GetCurrentDirectory());
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         var palette=new Palette(true);
-        try {palette.CheckPreferencesPlacement();}
+        try {
+            palette.CheckPreferencesPlacement();
+            palette.CheckPreferencesFocus();
+        }
         finally {palette.Quit();app.Shutdown();}
     }
 }
@@ -53,6 +57,72 @@ namespace QuickMenu {
                 if(element is Button || element is Slider)yield return (Control)element;
                 else foreach(var control in PreferencePageControls(element))yield return control;
             }
+        }
+
+        internal void CheckPreferencesFocus() {
+            var full=new RectPx(-620,-1040,1600,1040);
+            var shortArea=new RectPx(-620,-430,720,392);
+            var medium=new Matrix(1.5,0,0,1.5,0,0);
+            var large=new Matrix(2,0,0,2,0,0);
+            Home();
+            MeasurePlacement(full,Matrix.Identity);
+            LayoutPlacementTest();
+
+            // Exercise the actual commands before the dispatcher catches up.
+            footerPreferences.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var firstBack=headerBack;
+            firstBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var interimGear=footerPreferences;
+            interimGear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var latestBack=headerBack;
+            PreferencesPlacementTests.Check(!latestBack.IsFocused,"focus should wait for the page layout");
+            var origin=MeasurePlacement(full,Matrix.Identity);
+            LayoutPlacementTest();
+            PreferencesPlacementTests.Check(!IsVisible && !IsActive && FocusManager.GetFocusedElement(this)==latestBack &&
+                !firstBack.IsFocused && !interimGear.IsFocused,"only the final Back receives logical focus after rapid reopen");
+            RequirePreferenceControlInView(latestBack);
+
+            var last=PreferencePageControls(body).Last();
+            PreferencesPlacementTests.Check(AutomationProperties.GetName(last)=="Exit Quick Menu","expected final Preferences action");
+            FocusManager.SetFocusedElement(this,last);
+            RequirePreferenceControlInView(last);
+            var bounds=new RectPx((int)origin.X,(int)origin.Y,(int)Width,(int)surface.ActualHeight);
+            foreach(var scale in new[]{medium,large}) {
+                var fit=FitVisibleBounds(shortArea,scale,bounds);
+                LayoutPlacementTest();
+                PreferencesPlacementTests.Check(FocusManager.GetFocusedElement(this)==last && viewport.VerticalOffset>0,
+                    "a focused final action stays in reach after display or scale reflow");
+                RequirePreferenceControlInView(last);
+                bounds=new RectPx((int)fit.X,(int)fit.Y,(int)Math.Ceiling(Width*scale.M11),(int)Math.Ceiling(surface.ActualHeight*scale.M22));
+                PreferencesPlacementTests.Fits(shortArea,fit,bounds.Width,bounds.Height,"focused reflow fits work area");
+            }
+            Console.WriteLine("PASS focused final action stays visible through viewport shrink and scale change (offset {0} DIP)",viewport.VerticalOffset);
+
+            viewport.ScrollToTop();
+            LayoutPlacementTest();
+            FitVisibleBounds(shortArea,medium,bounds);
+            LayoutPlacementTest();
+            PreferencesPlacementTests.Check(viewport.VerticalOffset==0,"a reflow should respect scrolling away from the focused action");
+
+            var section=FindPreferenceControl(body,"section-bar");
+            FocusManager.SetFocusedElement(this,section);
+            section.BringIntoView();
+            LayoutPlacementTest();
+            section.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MeasurePlacement(shortArea,large);
+            LayoutPlacementTest();
+            var replacement=FindPreferenceControl(body,"section-bar");
+            PreferencesPlacementTests.Check(replacement!=section && FocusManager.GetFocusedElement(this)==replacement,
+                "the rebuilt Section bar keeps logical focus across a viewport change");
+            RequirePreferenceControlInView(replacement);
+
+            headerBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MeasurePlacement(shortArea,large);
+            LayoutPlacementTest();
+            PreferencesPlacementTests.Check(home && FocusManager.GetFocusedElement(this)==footerPreferences &&
+                !IsVisible && !IsActive,"Back gives the hidden dashboard gear logical focus");
+            RequirePreferenceControlInView(footerPreferences);
+            Console.WriteLine("PASS delayed gear and Back focus, latest rapid reopen, scroll intent and rebuilt setting focus");
         }
 
         internal void CheckPreferencesPlacement() {

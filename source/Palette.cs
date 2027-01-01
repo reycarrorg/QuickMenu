@@ -341,8 +341,18 @@ namespace QuickMenu {
             var origin=new Point(bounds.X,bounds.Y);
             // A work area or scale change may make the current viewport too large.
             // Refit its size before trying to move the old rectangle into the new area.
-            return area!=measuredArea || scale!=measuredScale?MeasurePlacement(area,scale,origin):
-                PaletteBounds.Clamp(area,origin,bounds.Width,bounds.Height);
+            if(area==measuredArea && scale==measuredScale)
+                return PaletteBounds.Clamp(area,origin,bounds.Width,bounds.Height);
+
+            var focused=FocusedPreferenceControl();
+            double top=focused==null?0:focused.TranslatePoint(new Point(),viewport).Y;
+            // Preserve the focus position only if the control was in view before the reflow.
+            bool reveal=focused!=null && top<viewport.ViewportHeight && top+focused.ActualHeight>0;
+            var fit=MeasurePlacement(area,scale,origin);
+            if(reveal)AfterPageLayout(delegate {
+                if(FocusedPreferenceControl()==focused)focused.BringIntoView();
+            });
+            return fit;
         }
         void Finish() {
             RestartTimeout();
@@ -582,7 +592,7 @@ namespace QuickMenu {
         }
         internal void Settings() {
             double offset=onPreferences?viewport.VerticalOffset:0;
-            var focused=onPreferences && body.IsKeyboardFocusWithin?Keyboard.FocusedElement as DependencyObject:null;
+            var focused=FocusedPreferenceControl();
             string focusId=focused==null?null:AutomationProperties.GetAutomationId(focused);
             Start(timed:false);onPreferences=true;Header("Preferences",true);
             Appearance();
@@ -598,6 +608,10 @@ namespace QuickMenu {
             Footer("Shift + F10 opens the usual context menu");Finish();
             if(offset>0)viewport.ScrollToVerticalOffset(offset);
             if(!String.IsNullOrEmpty(focusId))FocusAfterPageChange(FindPreferenceControl(body,focusId)??headerBack);
+        }
+        Control FocusedPreferenceControl() {
+            var focused=onPreferences?FocusManager.GetFocusedElement(this) as Control:null;
+            return focused!=null && body.IsAncestorOf(focused)?focused:null;
         }
         static Control FindPreferenceControl(DependencyObject item,string id) {
             var control=item as Control;
@@ -618,10 +632,19 @@ namespace QuickMenu {
             if(fromPreferences)FocusAfterPageChange(footerPreferences);
         }
         void FocusAfterPageChange(Control target) {
-            if(testing || target==null)return;
+            if(target==null)return;
+            AfterPageLayout(delegate {
+                if(Window.GetWindow(target)!=this || !target.Focusable || !target.IsEnabled)return;
+                if(IsActive && IsVisible)target.Focus();
+                else FocusManager.SetFocusedElement(this,target);
+                target.BringIntoView();
+            });
+        }
+        void AfterPageLayout(Action action) {
+            if(Dispatcher.HasShutdownStarted)return;
             int page=version;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
-                if(page==version && IsActive && IsVisible && target.Focus())target.BringIntoView();
+                if(page==version && !closing)action();
             }));
         }
         void Diagnostics() {
