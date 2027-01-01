@@ -260,7 +260,9 @@ namespace QuickMenu {
             Group("Appearance");
             if(appearanceReadBlocked) {
                 Paragraph("Saved appearance is unreadable or invalid. Changes are paused to protect your settings.",Rose);
-                Single(Command("Retry loading appearance",RetryAppearanceRead,true));
+                var retry=Command("Retry loading appearance",RetryAppearanceRead,true);
+                AutomationProperties.SetAutomationId(retry,"retry-appearance");
+                Single(retry);
                 return;
             }
             var settings=new StackPanel();
@@ -289,6 +291,7 @@ namespace QuickMenu {
                 inner.Children.Add(name);
                 var tile=ActionButton(inner,Themes[n,0]+" style"+(selected?", selected":""),()=>SelectStyle(n),
                     selected?"#16352F":Panel,selected?Mint:Panel,selected?"#1B463D":"#293341");
+                AutomationProperties.SetAutomationId(tile,"accent-"+n);
                 tile.Height=60;tile.Margin=new Thickness(i==0?0:2,0,i==5?0:2,0);Place(variants,i,tile);
             }
             settings.Children.Add(variants);
@@ -347,6 +350,7 @@ namespace QuickMenu {
             apps.Padding=new Thickness(8,5,10,5);
             var tabs=Tile("apps","Section bar",barHidden?"Off  ·  Show section tabs":"On  ·  Show section tabs",
                 ()=>SetSectionBar(!barHidden),!barHidden);
+            AutomationProperties.SetAutomationId(tabs,"section-bar");
             tabs.Tag=actionEditorToken;
             foreach(var row in new[]{startupTile,keyTile,tabs,apps}) {
                 row.MinHeight=54;

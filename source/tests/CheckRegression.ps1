@@ -23,7 +23,7 @@ $source = Split-Path -Parent $PSScriptRoot
 $files = @(Get-ChildItem -LiteralPath $source -File -Filter '*.cs' |
     Sort-Object FullName | Select-Object -ExpandProperty FullName)
 # Keep hardware and tray suites out of this executable.
-foreach ($name in 'Isolated','CatalogStaleTests','LayoutMigrationTests','PinReadingTests','InlineMixerTests','FrameMonitorTests','ShotTests','PreferencesAtomicTests') {
+foreach ($name in 'Isolated','CatalogStaleTests','LayoutMigrationTests','PinReadingTests','InlineMixerTests','FrameMonitorTests','ShotTests','PreferencesAtomicTests','PreferencesPlacementTests') {
     $files += Join-Path $PSScriptRoot "$name.cs"
 }
 
@@ -55,7 +55,8 @@ function Invoke-RegressionStage([string]$Name, [string]$Program, [string[]]$Argu
     }
 }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('QuickMenuRegression-' + [Guid]::NewGuid().ToString('N'))
+# The suite fixtures and atomic staging files add their own names under this path.
+$work = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 $output = Join-Path $work 'QuickMenuRegression.exe'
 $options = @('/nologo','/platform:x64','/target:exe','/codepage:65001','/utf8output',
     '/main:QuickMenuRegression',"/out:$output") + $references + $files
@@ -63,10 +64,10 @@ $options = @('/nologo','/platform:x64','/target:exe','/codepage:65001','/utf8out
 try {
     Invoke-RegressionStage 'compile' $compiler $options
     if (-not [IO.File]::Exists($output)) { throw 'The compiler produced no test executable.' }
-    foreach ($suite in 'logic','shots','catalog','preferences') {
+    foreach ($suite in 'logic','shots','catalog','preferences','placement') {
         Invoke-RegressionStage $suite $output $suite
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
-Write-Host 'Passed QuickMenu logic, screenshot, catalog and preference checks.'
+Write-Host 'Passed QuickMenu logic, screenshot, catalog, preference and placement checks.'

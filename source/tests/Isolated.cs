@@ -27,6 +27,7 @@ internal static class QuickMenuRegression {
         if(args.Length!=1)return 64;
         try {
             if(args[0]=="preferences")return PreferencesAtomicTests.Main();
+            if(args[0]=="placement"){PreferencesPlacementTests.Run();return 0;}
             if(args[0]=="shots")return ShotTests.Main();
             if(args[0]=="catalog"){CatalogStaleTests.Main();return 0;}
             if(args[0]!="logic")return 64;

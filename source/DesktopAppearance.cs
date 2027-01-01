@@ -54,6 +54,7 @@ namespace QuickMenu {
                 var button=AppearanceButton(face,"App style, "+StyleNames[id],delegate{
                     ChangeLook(id);
                 });
+                AutomationProperties.SetAutomationId(button,"app-style-"+id);
                 button.ToolTip=StyleDetails[id];
                 ToolTipService.SetIsEnabled(button,true);
                 AutomationProperties.SetHelpText(button,StyleDetails[id]);
@@ -67,7 +68,7 @@ namespace QuickMenu {
             var row=Columns(104,0,-1);
             Place(row,0,Label("Dot color",14,White,true));
             var value=Label("",12,Dim);Place(row,2,value);
-            var choices=new StackPanel{Orientation=Orientation.Horizontal};
+            var choices=new WrapPanel{Orientation=Orientation.Horizontal};
             Place(row,1,choices);
             int[] colors={6,0,2,3,4,5};
             var buttons=new Button[shadeNames.Length];

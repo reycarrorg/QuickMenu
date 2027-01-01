@@ -8,7 +8,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using F=System.Windows.Forms;
 using PixelPoint=System.Drawing.Point;
 
 namespace QuickMenu {
@@ -253,9 +252,10 @@ namespace QuickMenu {
         }
         void RememberPoint() {
             if(testing || !IsVisible)return;
-            var pt=PointToScreen(new System.Windows.Point(0,0));
-            parked=new PixelPoint((int)Math.Round(pt.X),(int)Math.Round(pt.Y));
-            monitor=F.Screen.FromHandle(handle);
+            System.Drawing.Rectangle bounds;
+            if(!PaletteDisplay.TryWindowBounds(handle,out bounds))return;
+            parked=bounds.Location;
+            monitor=PaletteDisplay.For(handle);
         }
         Button TimerButton() {
             timerDot=new TimerDot(Solid(TimerShade(0)));
